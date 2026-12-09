@@ -16,6 +16,7 @@ A community based F1 prediction space :)
 - Prediction topics could be
   - Position
   - crashes
+  - dotd
   - DNFs/DNSs etc
   - technical stuff
   - Lifestyle stuff
