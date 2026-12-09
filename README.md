@@ -23,3 +23,11 @@ A community based F1 prediction space :)
   - random drops relative
 - Could have spaces for each track - some details, technical details, who won last time, fastest lap
 - A persons profile should contain all their previous predictions for the season and leaderboards they are part of 
+- we’ll have a 
+1. predictions page to choose the predictions for that weekend
+2. ⁠a leaderboard page with a search bar
+3. ⁠a blog page
+4. ⁠profile page with options to edit and customise everything
+
+Future enhancement: forums 
+- the leaderboard page should include being able to join leaderboards
