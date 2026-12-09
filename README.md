@@ -10,5 +10,5 @@ A community based F1 prediction space :)
 - highest point scorer at the end of the year - gets bragging rights + their name etched on a digital trophy of sorts - wcc trophy type 
 - make a blog for the newbies that wanna participate
 - make a discord channel/group for this
-- for rewards, use smth like an already present prediction market (maybe)
+- from all the data from replay and other stuff, we could 1. build a predictor, 2. use that data to combine multiple pieces of data to understand what the driver is doing on track, and how is it different to his teammate, etc
 - allow people to make personalized profiles :p 
