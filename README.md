@@ -17,5 +17,7 @@ A community based F1 prediction space :)
   - Position
   - crashes
   - DNFs/DNSs etc
+  - technical stuff
   - Lifestyle stuff
-  - random drops relative 
+  - random drops relative
+- Could have spaces for each track - some details, technical details, who won last time, fastest lap 
