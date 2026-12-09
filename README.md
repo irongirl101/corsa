@@ -20,4 +20,5 @@ A community based F1 prediction space :)
   - technical stuff
   - Lifestyle stuff
   - random drops relative
-- Could have spaces for each track - some details, technical details, who won last time, fastest lap 
+- Could have spaces for each track - some details, technical details, who won last time, fastest lap
+- A persons profile should contain all their previous predictions for the season and leaderboards they are part of 
