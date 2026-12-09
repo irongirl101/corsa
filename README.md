@@ -1,6 +1,8 @@
+
 # corsa
 A community based F1 prediction space :)  
 
+Tech Stack -> React frontend + Django backend + PostgreSQL db + Analysis py engine + F1 data sources (f1-replay / OpenF1[https://openf1.org/])
 
 ### Ideas so far 
 - uses f1-replay : good resource for data
@@ -29,5 +31,22 @@ A community based F1 prediction space :)
 3. ⁠a blog page
 4. ⁠profile page with options to edit and customise everything
 
-Future enhancement: forums 
+
+### Prediction Pipeline:
+
+Two predictions can be done over the season:
+1. Year end predictions for WDC and WCC (for now)
+2. Weekly Predictions for quali positions and race positions (for now)
+
+This is done by 
+- for weekly predictions [predict before fp1 ends]: historical data will be taken for each driver on the current grid in that track.
+- It also takes in quali positions + any penalties which occur over the weekend
+- Analysis engine takes these attr into the engine (works with a formula + weights for each attr appropriately) which gives out a number
+- This number falls into a range which gives points based on a dynamic reward system based on track data (which will be set before the weekend starts)
+- for yearly preditctions [after the pre-season testing]: Same process but having more broad analysis of data over the years and has a bigger reward. It will be hidden from the user after the time and will be revealed in the end
+
+Future enhancement: 
+- most importantly, more attributes or better combining of them to have more accurate analysis
+- forums 
 - the leaderboard page should include being able to join leaderboards
+- Redis caching
