@@ -3,7 +3,8 @@ A community based F1 prediction space :)
 
 
 ### Ideas so far 
-- uses f1-replay : good resource for data 
+- uses f1-replay : good resource for data
+- or multiviwer
 - people can make a yearly prediction and weekly predictions (hidden/not need to see)
 - higher the stake, more points gained : make leaderboard style
 - highest point scorer at the end of the year - gets bragging rights + their name etched on a digital trophy of sorts - wcc trophy type 
