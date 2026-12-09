@@ -11,7 +11,8 @@ A community based F1 prediction space :)
 - make a blog for the newbies that wanna participate
 - make a discord channel/group for this
 - from all the data from replay and other stuff, we could 1. build a predictor, 2. use that data to combine multiple pieces of data to understand what the driver is doing on track, and how is it different to his teammate, etc
-- allow people to make personalized profiles :p 
+- allow people to make personalized profiles :p
+- each person should be able to make 3 predictions tops (2 race related, 1 out of pocket)
 - Prediction topics could be
   - Position
   - crashes
