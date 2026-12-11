@@ -1,0 +1,329 @@
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import connection, transaction
+from django.db.models import Count, Q
+from rest_framework import status
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
+
+from .models import (
+    Constructor,
+    Driver,
+    LeaderboardGroup,
+    PredictorProfile,
+    RaceWeekend,
+    WeeklyPrediction,
+    YearlyPrediction,
+)
+from .openf1_client import fetch_openf1_drivers
+from .scoring import (
+    calculate_driver_weekend_index,
+    compute_dynamic_reward_bands,
+    evaluate_potential_points,
+    score_prediction_against_result,
+)
+from .serializers import (
+    ConstructorSerializer,
+    DriverSerializer,
+    LeaderboardEntrySerializer,
+    LeaderboardGroupSerializer,
+    RaceWeekendSerializer,
+    WeeklyPredictionSerializer,
+    YearlyPredictionSerializer,
+)
+
+User = get_user_model()
+
+
+def _get_or_create_predictor(handle: str, display_name: str | None = None) -> PredictorProfile:
+    clean_handle = handle.strip().lower() or "guest_racer"
+    profile = PredictorProfile.objects.filter(handle=clean_handle).first()
+    if profile:
+        return profile
+    user, _ = User.objects.get_or_create(username=clean_handle)
+    profile = PredictorProfile.objects.create(
+        user=user,
+        handle=clean_handle,
+        display_name=display_name or clean_handle.replace("_", " ").title(),
+    )
+    global_board = LeaderboardGroup.objects.filter(is_global=True).first()
+    if global_board:
+        global_board.members.add(profile)
+    return profile
+
+
+@api_view(["GET"])
+def health_check(request):
+    return Response(
+        {
+            "status": "ok",
+            "database_engine": connection.vendor,
+        }
+    )
+
+
+@api_view(["GET"])
+def list_weekends(request):
+    weekends = RaceWeekend.objects.select_related("track").all()
+    return Response(RaceWeekendSerializer(weekends, many=True).data)
+
+
+@api_view(["GET"])
+def list_drivers(request):
+    drivers = Driver.objects.select_related("constructor").filter(is_active=True)
+    return Response(DriverSerializer(drivers, many=True).data)
+
+
+@api_view(["GET"])
+def list_constructors(request):
+    constructors = Constructor.objects.all()
+    return Response(ConstructorSerializer(constructors, many=True).data)
+
+
+@api_view(["POST"])
+def preview_score(request):
+    """Preview the Analysis Engine output before locking in a prediction."""
+    weekend_id = request.data.get("weekend")
+    driver_id = request.data.get("driver")
+    stake_level = int(request.data.get("stake_level", 1))
+    quali_position = request.data.get("quali_position")
+    grid_penalty = int(request.data.get("grid_penalty_places", 0))
+    slot_type = request.data.get("slot_type", WeeklyPrediction.SlotType.RACE_1)
+
+    weekend = RaceWeekend.objects.select_related("track").filter(id=weekend_id).first()
+    if not weekend:
+        return Response({"detail": "Race weekend not found."}, status=status.HTTP_404_NOT_FOUND)
+
+    track = weekend.track
+    reward_bands = weekend.dynamic_reward_pool or compute_dynamic_reward_bands(
+        track.overtaking_difficulty, track.dnf_rate, track.reward_multiplier
+    )
+
+    driver = Driver.objects.filter(id=driver_id).first() if driver_id else None
+    avg_finish = driver.historical_avg_finish if driver else 10.0
+    quali_pace = driver.quali_pace_index if driver else 55.0
+
+    index_score = calculate_driver_weekend_index(
+        historical_avg_finish=avg_finish,
+        quali_pace_index=quali_pace,
+        overtaking_difficulty=track.overtaking_difficulty,
+        dnf_rate=track.dnf_rate,
+        quali_position=int(quali_position) if quali_position else None,
+        grid_penalty_places=grid_penalty,
+    )
+    analysis = evaluate_potential_points(
+        index_score=index_score,
+        stake_level=stake_level,
+        reward_bands=reward_bands,
+        is_out_of_pocket=(slot_type == WeeklyPrediction.SlotType.OUT_OF_POCKET),
+    )
+    return Response(
+        {
+            "confidence_index": analysis.index_score,
+            "band": analysis.band,
+            "potential_points": analysis.potential_points,
+            "reward_bands": reward_bands,
+        }
+    )
+
+
+@api_view(["GET", "POST"])
+def weekly_predictions(request):
+    if request.method == "GET":
+        qs = WeeklyPrediction.objects.select_related(
+            "predictor", "weekend", "driver"
+        ).all()
+        handle = request.query_params.get("handle")
+        weekend_id = request.query_params.get("weekend_id")
+        if handle:
+            qs = qs.filter(predictor__handle=handle.strip().lower())
+        if weekend_id:
+            qs = qs.filter(weekend_id=weekend_id)
+        return Response(WeeklyPredictionSerializer(qs, many=True).data)
+
+    handle = request.data.get("handle", "lando_fan_04")
+    display_name = request.data.get("display_name")
+    predictor = _get_or_create_predictor(handle, display_name)
+
+    weekend_id = request.data.get("weekend")
+    weekend = RaceWeekend.objects.select_related("track").filter(id=weekend_id).first()
+    if not weekend:
+        return Response({"detail": "Race weekend not found."}, status=status.HTTP_404_NOT_FOUND)
+    if weekend.status in (RaceWeekend.Status.LOCKED, RaceWeekend.Status.SCORED):
+        return Response(
+            {"detail": "Predictions are locked for this race weekend."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    slot_type = request.data.get("slot_type")
+    topic = request.data.get("topic")
+    driver_id = request.data.get("driver")
+    predicted_position = request.data.get("predicted_position")
+    predicted_text = request.data.get("predicted_text", "")
+    stake_level = int(request.data.get("stake_level", 1))
+    quali_position = request.data.get("quali_position")
+    grid_penalty = int(request.data.get("grid_penalty_places", 0))
+
+    driver = Driver.objects.filter(id=driver_id).first() if driver_id else None
+    track = weekend.track
+    reward_bands = weekend.dynamic_reward_pool or compute_dynamic_reward_bands(
+        track.overtaking_difficulty, track.dnf_rate, track.reward_multiplier
+    )
+
+    index_score = calculate_driver_weekend_index(
+        historical_avg_finish=driver.historical_avg_finish if driver else 10.0,
+        quali_pace_index=driver.quali_pace_index if driver else 55.0,
+        overtaking_difficulty=track.overtaking_difficulty,
+        dnf_rate=track.dnf_rate,
+        quali_position=int(quali_position) if quali_position else None,
+        grid_penalty_places=grid_penalty,
+    )
+    analysis = evaluate_potential_points(
+        index_score=index_score,
+        stake_level=stake_level,
+        reward_bands=reward_bands,
+        is_out_of_pocket=(slot_type == WeeklyPrediction.SlotType.OUT_OF_POCKET),
+    )
+
+    prediction, _ = WeeklyPrediction.objects.update_or_create(
+        predictor=predictor,
+        weekend=weekend,
+        slot_type=slot_type,
+        defaults={
+            "topic": topic,
+            "driver": driver,
+            "predicted_position": int(predicted_position) if predicted_position else None,
+            "predicted_text": predicted_text,
+            "stake_level": stake_level,
+            "confidence_index": analysis.index_score,
+            "potential_points": analysis.potential_points,
+        },
+    )
+    try:
+        prediction.clean()
+        prediction.save()
+    except DjangoValidationError as exc:
+        prediction.delete()
+        return Response({"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+
+    return Response(WeeklyPredictionSerializer(prediction).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(["GET", "POST"])
+def yearly_predictions(request):
+    viewer_handle = request.query_params.get("handle", "").strip().lower()
+    if request.method == "GET":
+        qs = YearlyPrediction.objects.select_related(
+            "predictor", "wdc_driver", "wcc_constructor"
+        ).all()
+        serializer = YearlyPredictionSerializer(
+            qs, many=True, context={"viewer_handle": viewer_handle}
+        )
+        return Response(serializer.data)
+
+    handle = request.data.get("handle", "lando_fan_04")
+    predictor = _get_or_create_predictor(handle)
+    season = int(request.data.get("season", 2026))
+    wdc_driver_id = request.data.get("wdc_driver")
+    wcc_constructor_id = request.data.get("wcc_constructor")
+    bold_call = request.data.get("bold_call", "")
+
+    wdc_driver = Driver.objects.filter(id=wdc_driver_id).first()
+    wcc_constructor = Constructor.objects.filter(id=wcc_constructor_id).first()
+    if not wdc_driver or not wcc_constructor:
+        return Response(
+            {"detail": "Valid WDC driver and WCC constructor are required."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    yp, _ = YearlyPrediction.objects.update_or_create(
+        predictor=predictor,
+        season=season,
+        defaults={
+            "wdc_driver": wdc_driver,
+            "wcc_constructor": wcc_constructor,
+            "bold_call": bold_call,
+            "is_hidden": True,
+        },
+    )
+    serializer = YearlyPredictionSerializer(yp, context={"viewer_handle": predictor.handle})
+    return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+@api_view(["POST"])
+@transaction.atomic
+def score_weekend(request, weekend_id: int):
+    """Score all weekly predictions for a race weekend given driver_code -> position map."""
+    weekend = RaceWeekend.objects.filter(id=weekend_id).first()
+    if not weekend:
+        return Response({"detail": "Race weekend not found."}, status=status.HTTP_404_NOT_FOUND)
+
+    results_by_code: dict[str, int] = request.data.get("results", {})
+    oop_winners: list[int] = request.data.get("out_of_pocket_winner_ids", [])
+
+    predictions = WeeklyPrediction.objects.select_related("predictor", "driver").filter(
+        weekend=weekend
+    )
+    scored_count = 0
+    for pred in predictions:
+        if pred.slot_type == WeeklyPrediction.SlotType.OUT_OF_POCKET:
+            is_hit = pred.id in oop_winners
+            pts = pred.potential_points if is_hit else 0
+        else:
+            actual_pos = results_by_code.get(pred.driver.code) if pred.driver else None
+            is_hit, pts = score_prediction_against_result(
+                pred.predicted_position, actual_pos, pred.potential_points
+            )
+
+        delta = pts - pred.awarded_points
+        pred.is_correct = is_hit
+        pred.awarded_points = pts
+        pred.save(update_fields=["is_correct", "awarded_points"])
+
+        profile = pred.predictor
+        profile.weekly_points += delta
+        profile.total_points = profile.weekly_points + profile.yearly_points
+        if is_hit:
+            profile.streak += 1
+        profile.save(update_fields=["weekly_points", "total_points", "streak"])
+        scored_count += 1
+
+    weekend.status = RaceWeekend.Status.SCORED
+    weekend.save(update_fields=["status"])
+    return Response({"weekend": weekend.name, "scored_predictions": scored_count})
+
+
+@api_view(["GET"])
+def leaderboard(request):
+    query = request.query_params.get("q", "").strip()
+    group_slug = request.query_params.get("group", "").strip()
+
+    profiles = PredictorProfile.objects.select_related("favorite_driver").annotate(
+        predictions_count=Count("weekly_predictions")
+    )
+    if group_slug:
+        profiles = profiles.filter(leaderboards__slug=group_slug)
+    if query:
+        profiles = profiles.filter(
+            Q(handle__icontains=query) | Q(display_name__icontains=query)
+        )
+
+    profiles = profiles.order_by("-total_points", "-weekly_points", "handle")
+    ranked = []
+    for idx, prof in enumerate(profiles, start=1):
+        prof.rank = idx
+        ranked.append(prof)
+
+    groups = LeaderboardGroup.objects.all()
+    return Response(
+        {
+            "entries": LeaderboardEntrySerializer(ranked, many=True).data,
+            "groups": LeaderboardGroupSerializer(groups, many=True).data,
+        }
+    )
+
+
+@api_view(["POST"])
+def sync_openf1(request):
+    data, source = fetch_openf1_drivers()
+    return Response({"source": source, "drivers_count": len(data)})

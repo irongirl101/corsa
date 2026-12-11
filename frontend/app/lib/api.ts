@@ -1,0 +1,116 @@
+export function getApiBaseUrl(): string {
+  if (typeof window === "undefined") {
+    return process.env.INTERNAL_API_BASE_URL || "http://127.0.0.1:8000";
+  }
+  return (
+    (import.meta as unknown as { env?: { VITE_API_BASE_URL?: string } }).env
+      ?.VITE_API_BASE_URL || "http://127.0.0.1:8000"
+  );
+}
+
+export interface Track {
+  id: number;
+  name: string;
+  country: string;
+  short_name: string;
+  overtaking_difficulty: number;
+  dnf_rate: number;
+  reward_multiplier: number;
+  last_winner: string;
+  fastest_lap_holder: string;
+}
+
+export interface RewardBand {
+  range: [number, number];
+  base_points: number;
+  label: string;
+}
+
+export interface RaceWeekend {
+  id: number;
+  season: number;
+  round_number: number;
+  name: string;
+  track: Track;
+  fp1_end_at: string;
+  race_start_at: string;
+  status: string;
+  dynamic_reward_pool: Record<string, RewardBand>;
+}
+
+export interface Driver {
+  id: number;
+  code: string;
+  driver_number: number;
+  full_name: string;
+  constructor: number;
+  constructor_name: string;
+  constructor_color: string;
+  historical_avg_finish: number;
+  quali_pace_index: number;
+}
+
+export interface Constructor {
+  id: number;
+  name: string;
+  short_name: string;
+  color: string;
+  season_points: number;
+}
+
+export interface WeeklyPrediction {
+  id: number;
+  predictor_handle: string;
+  weekend: number;
+  weekend_name: string;
+  slot_type: "RACE_1" | "RACE_2" | "OUT_OF_POCKET";
+  topic: string;
+  driver: number | null;
+  driver_code: string | null;
+  driver_name: string | null;
+  predicted_position: number | null;
+  predicted_text: string;
+  stake_level: number;
+  confidence_index: number;
+  potential_points: number;
+  awarded_points: number;
+  is_correct: boolean | null;
+}
+
+export interface LeaderboardEntry {
+  id: number;
+  rank: number;
+  display_name: string;
+  handle: string;
+  favorite_driver_code: string | null;
+  weekly_points: number;
+  yearly_points: number;
+  total_points: number;
+  streak: number;
+  predictions_count: number;
+}
+
+export interface LeaderboardGroup {
+  id: number;
+  name: string;
+  slug: string;
+  description: string;
+  is_global: boolean;
+  member_count: number;
+}
+
+export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${getApiBaseUrl()}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers || {}),
+    },
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`API ${res.status}: ${errText}`);
+  }
+  return res.json() as Promise<T>;
+}
+

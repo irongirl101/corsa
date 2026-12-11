@@ -1,0 +1,20 @@
+# Python / Django
+__pycache__/
+*.py[cod]
+*.sqlite3
+db.sqlite3
+.venv/
+venv/
+env/
+.env
+
+# Node / Remix
+node_modules/
+frontend/build/
+frontend/.cache/
+frontend/.react-router/
+
+# OS / IDE
+.DS_Store
+.vscode/
+.idea/

@@ -1,0 +1,99 @@
+from datetime import timedelta
+from django.core.management import call_command
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from .models import Driver, RaceWeekend, WeeklyPrediction
+from .scoring import (
+    calculate_driver_weekend_index,
+    compute_dynamic_reward_bands,
+    evaluate_potential_points,
+    score_prediction_against_result,
+)
+
+
+class ScoringEngineTests(TestCase):
+    def test_dynamic_reward_bands_and_index(self):
+        bands = compute_dynamic_reward_bands(0.5, 0.15, 1.2)
+        self.assertIn("FAVORITE", bands)
+        self.assertIn("UNDERDOG", bands)
+        idx = calculate_driver_weekend_index(
+            historical_avg_finish=3.0,
+            quali_pace_index=92.0,
+            overtaking_difficulty=0.4,
+            dnf_rate=0.12,
+            quali_position=1,
+            grid_penalty_places=0,
+        )
+        self.assertGreater(idx, 70.0)
+        res = evaluate_potential_points(idx, stake_level=3, reward_bands=bands)
+        self.assertEqual(res.band, "FAVORITE")
+        self.assertGreater(res.potential_points, 0)
+
+    def test_score_prediction_exact_and_near(self):
+        hit_exact, pts_exact = score_prediction_against_result(1, 1, 100)
+        hit_near, pts_near = score_prediction_against_result(2, 1, 100)
+        miss, pts_miss = score_prediction_against_result(5, 1, 100)
+        self.assertTrue(hit_exact)
+        self.assertEqual(pts_exact, 125)
+        self.assertTrue(hit_near)
+        self.assertEqual(pts_near, 50)
+        self.assertFalse(miss)
+        self.assertEqual(pts_miss, 0)
+
+
+class PredictionsApiTests(TestCase):
+    def setUp(self):
+        call_command("seed_corsa")
+        self.client = APIClient()
+        self.weekend = RaceWeekend.objects.first()
+        self.driver = Driver.objects.get(code="NOR")
+
+    def test_weekly_prediction_enforces_slot_topics(self):
+        # Out-of-pocket slot cannot use RACE topic POSITION
+        res = self.client.post(
+            reverse("weekly-predictions"),
+            {
+                "handle": "test_racer",
+                "weekend": self.weekend.id,
+                "slot_type": WeeklyPrediction.SlotType.OUT_OF_POCKET,
+                "topic": WeeklyPrediction.Topic.POSITION,
+                "driver": self.driver.id,
+                "predicted_position": 1,
+                "stake_level": 2,
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, 400)
+
+        # Valid out-of-pocket prediction
+        res_ok = self.client.post(
+            reverse("weekly-predictions"),
+            {
+                "handle": "test_racer",
+                "weekend": self.weekend.id,
+                "slot_type": WeeklyPrediction.SlotType.OUT_OF_POCKET,
+                "topic": WeeklyPrediction.Topic.LIFESTYLE,
+                "predicted_text": "Lando arrives in a custom neon bucket hat",
+                "stake_level": 3,
+            },
+            format="json",
+        )
+        self.assertEqual(res_ok.status_code, 201)
+        self.assertGreater(res_ok.data["potential_points"], 0)
+
+    def test_leaderboard_search_and_scoring(self):
+        res = self.client.get(reverse("leaderboard"), {"q": "lando"})
+        self.assertEqual(res.status_code, 200)
+        self.assertGreaterEqual(len(res.data["entries"]), 1)
+
+        score_res = self.client.post(
+            reverse("weekend-score", args=[self.weekend.id]),
+            {"results": {"NOR": 1, "LEC": 3, "VER": 2}},
+            format="json",
+        )
+        self.assertEqual(score_res.status_code, 200)
+        self.weekend.refresh_from_db()
+        self.assertEqual(self.weekend.status, RaceWeekend.Status.SCORED)
