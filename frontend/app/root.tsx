@@ -45,10 +45,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 to="/"
                 end
                 className={({ isActive }) =>
-                  `px-3 py-1.5 text-xs font-mono uppercase tracking-wider transition-colors ${
-                    isActive
-                      ? "bg-lime-acid text-graphite-950 font-bold"
-                      : "text-canvas-silver hover:text-canvas-offwhite"
+                  `px-3 py-1.5 text-xs font-mono uppercase tracking-wider transition-colors ${isActive
+                    ? "bg-lime-acid text-graphite-950 font-bold"
+                    : "text-canvas-silver hover:text-canvas-offwhite"
                   }`
                 }
               >
@@ -57,10 +56,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <NavLink
                 to="/predictions"
                 className={({ isActive }) =>
-                  `px-3 py-1.5 text-xs font-mono uppercase tracking-wider transition-colors ${
-                    isActive
-                      ? "bg-lime-acid text-graphite-950 font-bold"
-                      : "text-canvas-silver hover:text-canvas-offwhite"
+                  `px-3 py-1.5 text-xs font-mono uppercase tracking-wider transition-colors ${isActive
+                    ? "bg-lime-acid text-graphite-950 font-bold"
+                    : "text-canvas-silver hover:text-canvas-offwhite"
                   }`
                 }
               >
@@ -69,10 +67,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <NavLink
                 to="/leaderboard"
                 className={({ isActive }) =>
-                  `px-3 py-1.5 text-xs font-mono uppercase tracking-wider transition-colors ${
-                    isActive
-                      ? "bg-lime-acid text-graphite-950 font-bold"
-                      : "text-canvas-silver hover:text-canvas-offwhite"
+                  `px-3 py-1.5 text-xs font-mono uppercase tracking-wider transition-colors ${isActive
+                    ? "bg-lime-acid text-graphite-950 font-bold"
+                    : "text-canvas-silver hover:text-canvas-offwhite"
                   }`
                 }
               >
