@@ -80,14 +80,31 @@ def list_constructors(request):
     return Response(ConstructorSerializer(constructors, many=True).data)
 
 
+def _parse_optional_int(value, field_name: str, min_val: int | None = None, max_val: int | None = None) -> int | None:
+    if value is None or value == "":
+        return None
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError) as exc:
+        raise DjangoValidationError(f"{field_name} must be a valid integer.") from exc
+    if min_val is not None and parsed < min_val:
+        raise DjangoValidationError(f"{field_name} must be >= {min_val}.")
+    if max_val is not None and parsed > max_val:
+        raise DjangoValidationError(f"{field_name} must be <= {max_val}.")
+    return parsed
+
+
 @api_view(["POST"])
 def preview_score(request):
     """Preview the Analysis Engine output before locking in a prediction."""
     weekend_id = request.data.get("weekend")
     driver_id = request.data.get("driver")
-    stake_level = int(request.data.get("stake_level", 1))
-    quali_position = request.data.get("quali_position")
-    grid_penalty = int(request.data.get("grid_penalty_places", 0))
+    try:
+        stake_level = _parse_optional_int(request.data.get("stake_level", 1), "stake_level", 1, 3) or 1
+        quali_position = _parse_optional_int(request.data.get("quali_position"), "quali_position", 1, 20)
+        grid_penalty = _parse_optional_int(request.data.get("grid_penalty_places", 0), "grid_penalty_places", 0, 20) or 0
+    except DjangoValidationError as exc:
+        return Response({"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
     slot_type = request.data.get("slot_type", WeeklyPrediction.SlotType.RACE_1)
 
     weekend = RaceWeekend.objects.select_related("track").filter(id=weekend_id).first()
@@ -108,7 +125,7 @@ def preview_score(request):
         quali_pace_index=quali_pace,
         overtaking_difficulty=track.overtaking_difficulty,
         dnf_rate=track.dnf_rate,
-        quali_position=int(quali_position) if quali_position else None,
+        quali_position=quali_position,
         grid_penalty_places=grid_penalty,
     )
     analysis = evaluate_potential_points(
@@ -143,7 +160,6 @@ def weekly_predictions(request):
 
     handle = request.data.get("handle", "lando_fan_04")
     display_name = request.data.get("display_name")
-    predictor = _get_or_create_predictor(handle, display_name)
 
     weekend_id = request.data.get("weekend")
     weekend = RaceWeekend.objects.select_related("track").filter(id=weekend_id).first()
@@ -156,13 +172,33 @@ def weekly_predictions(request):
         )
 
     slot_type = request.data.get("slot_type")
+    if slot_type not in WeeklyPrediction.SlotType.values:
+        return Response({"detail": "Invalid prediction slot_type."}, status=status.HTTP_400_BAD_REQUEST)
+
     topic = request.data.get("topic")
+    if topic not in WeeklyPrediction.Topic.values:
+        return Response({"detail": "Invalid prediction topic."}, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        predicted_position = _parse_optional_int(
+            request.data.get("predicted_position"), "predicted_position", 1, 20
+        )
+        stake_level = _parse_optional_int(
+            request.data.get("stake_level", 1), "stake_level", 1, 3
+        ) or 1
+        quali_position = _parse_optional_int(
+            request.data.get("quali_position"), "quali_position", 1, 20
+        )
+        grid_penalty = _parse_optional_int(
+            request.data.get("grid_penalty_places", 0), "grid_penalty_places", 0, 20
+        ) or 0
+    except DjangoValidationError as exc:
+        return Response({"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+
     driver_id = request.data.get("driver")
-    predicted_position = request.data.get("predicted_position")
     predicted_text = request.data.get("predicted_text", "")
-    stake_level = int(request.data.get("stake_level", 1))
-    quali_position = request.data.get("quali_position")
-    grid_penalty = int(request.data.get("grid_penalty_places", 0))
+    if slot_type == WeeklyPrediction.SlotType.OUT_OF_POCKET:
+        predicted_position = None
 
     driver = Driver.objects.filter(id=driver_id).first() if driver_id else None
     track = weekend.track
@@ -175,7 +211,7 @@ def weekly_predictions(request):
         quali_pace_index=driver.quali_pace_index if driver else 55.0,
         overtaking_difficulty=track.overtaking_difficulty,
         dnf_rate=track.dnf_rate,
-        quali_position=int(quali_position) if quali_position else None,
+        quali_position=quali_position,
         grid_penalty_places=grid_penalty,
     )
     analysis = evaluate_potential_points(
@@ -185,6 +221,24 @@ def weekly_predictions(request):
         is_out_of_pocket=(slot_type == WeeklyPrediction.SlotType.OUT_OF_POCKET),
     )
 
+    predictor = _get_or_create_predictor(handle, display_name)
+    candidate = WeeklyPrediction(
+        predictor=predictor,
+        weekend=weekend,
+        slot_type=slot_type,
+        topic=topic,
+        driver=driver,
+        predicted_position=predicted_position,
+        predicted_text=predicted_text,
+        stake_level=stake_level,
+        confidence_index=analysis.index_score,
+        potential_points=analysis.potential_points,
+    )
+    try:
+        candidate.clean()
+    except DjangoValidationError as exc:
+        return Response({"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+
     prediction, _ = WeeklyPrediction.objects.update_or_create(
         predictor=predictor,
         weekend=weekend,
@@ -192,19 +246,13 @@ def weekly_predictions(request):
         defaults={
             "topic": topic,
             "driver": driver,
-            "predicted_position": int(predicted_position) if predicted_position else None,
+            "predicted_position": predicted_position,
             "predicted_text": predicted_text,
             "stake_level": stake_level,
             "confidence_index": analysis.index_score,
             "potential_points": analysis.potential_points,
         },
     )
-    try:
-        prediction.clean()
-        prediction.save()
-    except DjangoValidationError as exc:
-        prediction.delete()
-        return Response({"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
 
     return Response(WeeklyPredictionSerializer(prediction).data, status=status.HTTP_201_CREATED)
 
@@ -216,26 +264,34 @@ def yearly_predictions(request):
         qs = YearlyPrediction.objects.select_related(
             "predictor", "wdc_driver", "wcc_constructor"
         ).all()
+        if request.query_params.get("mine") == "1" and viewer_handle:
+            qs = qs.filter(predictor__handle=viewer_handle)
         serializer = YearlyPredictionSerializer(
             qs, many=True, context={"viewer_handle": viewer_handle}
         )
         return Response(serializer.data)
 
     handle = request.data.get("handle", "lando_fan_04")
-    predictor = _get_or_create_predictor(handle)
-    season = int(request.data.get("season", 2026))
-    wdc_driver_id = request.data.get("wdc_driver")
-    wcc_constructor_id = request.data.get("wcc_constructor")
+    try:
+        season = _parse_optional_int(request.data.get("season", 2026), "season", 2020, 2100) or 2026
+        wdc_driver_id = _parse_optional_int(request.data.get("wdc_driver"), "wdc_driver", 1)
+        wcc_constructor_id = _parse_optional_int(request.data.get("wcc_constructor"), "wcc_constructor", 1)
+    except DjangoValidationError as exc:
+        return Response({"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+
     bold_call = request.data.get("bold_call", "")
 
-    wdc_driver = Driver.objects.filter(id=wdc_driver_id).first()
-    wcc_constructor = Constructor.objects.filter(id=wcc_constructor_id).first()
+    wdc_driver = Driver.objects.filter(id=wdc_driver_id).first() if wdc_driver_id else None
+    wcc_constructor = (
+        Constructor.objects.filter(id=wcc_constructor_id).first() if wcc_constructor_id else None
+    )
     if not wdc_driver or not wcc_constructor:
         return Response(
             {"detail": "Valid WDC driver and WCC constructor are required."},
             status=status.HTTP_400_BAD_REQUEST,
         )
 
+    predictor = _get_or_create_predictor(handle)
     yp, _ = YearlyPrediction.objects.update_or_create(
         predictor=predictor,
         season=season,
@@ -266,6 +322,7 @@ def score_weekend(request, weekend_id: int):
     )
     scored_count = 0
     for pred in predictions:
+        was_already_scored = pred.is_correct is not None
         if pred.slot_type == WeeklyPrediction.SlotType.OUT_OF_POCKET:
             is_hit = pred.id in oop_winners
             pts = pred.potential_points if is_hit else 0
@@ -283,8 +340,8 @@ def score_weekend(request, weekend_id: int):
         profile = pred.predictor
         profile.weekly_points += delta
         profile.total_points = profile.weekly_points + profile.yearly_points
-        if is_hit:
-            profile.streak += 1
+        if not was_already_scored:
+            profile.streak = profile.streak + 1 if is_hit else 0
         profile.save(update_fields=["weekly_points", "total_points", "streak"])
         scored_count += 1
 

@@ -14,17 +14,40 @@ export const meta: MetaFunction = () => [
   { title: "Predictions // CORSA.F1" },
 ];
 
+export interface YearlyPrediction {
+  id: number;
+  predictor_handle: string;
+  season: number;
+  wdc_driver: number;
+  wdc_driver_name: string;
+  wcc_constructor: number;
+  wcc_constructor_name: string;
+  bold_call: string;
+  is_hidden: boolean;
+}
+
 export async function loader({ request }: LoaderFunctionArgs) {
   const url = new URL(request.url);
   const handle = url.searchParams.get("handle") || "lando_fan_04";
   try {
-    const [weekends, drivers, constructors, weeklyPicks] = await Promise.all([
+    const [weekends, drivers, constructors, weeklyPicks, yearlyPicks] = await Promise.all([
       fetchJson<RaceWeekend[]>("/api/weekends/"),
       fetchJson<Driver[]>("/api/drivers/"),
       fetchJson<Constructor[]>("/api/constructors/"),
       fetchJson<WeeklyPrediction[]>(`/api/predictions/weekly/?handle=${encodeURIComponent(handle)}`),
+      fetchJson<YearlyPrediction[]>(
+        `/api/predictions/yearly/?handle=${encodeURIComponent(handle)}&mine=1`
+      ),
     ]);
-    return json({ handle, weekends, drivers, constructors, weeklyPicks, error: null });
+    return json({
+      handle,
+      weekends,
+      drivers,
+      constructors,
+      weeklyPicks,
+      yearlyPick: yearlyPicks[0] || null,
+      error: null,
+    });
   } catch (err) {
     return json({
       handle,
@@ -32,9 +55,23 @@ export async function loader({ request }: LoaderFunctionArgs) {
       drivers: [] as Driver[],
       constructors: [] as Constructor[],
       weeklyPicks: [] as WeeklyPrediction[],
+      yearlyPick: null as YearlyPrediction | null,
       error: err instanceof Error ? err.message : "Backend unreachable",
     });
   }
+}
+
+function parseApiError(err: unknown): string {
+  if (!(err instanceof Error)) return "Submission failed";
+  const raw = err.message.replace(/^API \d+:\s*/, "");
+  try {
+    const parsed = JSON.parse(raw) as { detail?: string | string[] };
+    if (Array.isArray(parsed.detail)) return parsed.detail.join(" ");
+    if (typeof parsed.detail === "string") return parsed.detail;
+  } catch {
+    // fall through to raw message
+  }
+  return err.message;
 }
 
 export async function action({ request }: ActionFunctionArgs) {
@@ -56,17 +93,19 @@ export async function action({ request }: ActionFunctionArgs) {
       return json({ ok: true, message: "Yearly championship pick sealed in the vault." });
     }
 
+    const slotType = form.get("slot_type");
     await fetchJson("/api/predictions/weekly/", {
       method: "POST",
       body: JSON.stringify({
         handle: form.get("handle"),
         weekend: Number(form.get("weekend")),
-        slot_type: form.get("slot_type"),
+        slot_type: slotType,
         topic: form.get("topic"),
         driver: form.get("driver") ? Number(form.get("driver")) : null,
-        predicted_position: form.get("predicted_position")
-          ? Number(form.get("predicted_position"))
-          : null,
+        predicted_position:
+          slotType === "OUT_OF_POCKET" || !form.get("predicted_position")
+            ? null
+            : Number(form.get("predicted_position")),
         predicted_text: form.get("predicted_text") || "",
         stake_level: Number(form.get("stake_level") || 1),
         quali_position: form.get("quali_position") ? Number(form.get("quali_position")) : null,
@@ -75,21 +114,18 @@ export async function action({ request }: ActionFunctionArgs) {
     });
     return json({ ok: true, message: "Weekly prediction locked in with dynamic telemetry." });
   } catch (err) {
-    return json(
-      { ok: false, message: err instanceof Error ? err.message : "Submission failed" },
-      { status: 400 }
-    );
+    return json({ ok: false, message: parseApiError(err) }, { status: 400 });
   }
 }
 
 export default function PredictionsPage() {
-  const { handle, weekends, drivers, constructors, weeklyPicks, error } =
+  const { handle, weekends, drivers, constructors, weeklyPicks, yearlyPick, error } =
     useLoaderData<typeof loader>();
   const actionData = useActionData<typeof action>();
   const navigation = useNavigation();
 
   const [activeHandle, setActiveHandle] = useState(handle);
-  const [selectedWeekend, setSelectedWeekend] = useState<number>(weekends[0]?.id || 1);
+  const [selectedWeekend, setSelectedWeekend] = useState<number>(weekends[0]?.id || 0);
   const [slotType, setSlotType] = useState<"RACE_1" | "RACE_2" | "OUT_OF_POCKET">("RACE_1");
   const [topic, setTopic] = useState("POSITION");
   const [driverId, setDriverId] = useState<string>(drivers[0] ? String(drivers[0].id) : "");
@@ -101,6 +137,22 @@ export default function PredictionsPage() {
     band: string;
     potential_points: number;
   } | null>(null);
+
+  useEffect(() => {
+    setActiveHandle(handle);
+  }, [handle]);
+
+  useEffect(() => {
+    if (weekends.length > 0 && !weekends.some((w) => w.id === selectedWeekend)) {
+      setSelectedWeekend(weekends[0].id);
+    }
+  }, [weekends, selectedWeekend]);
+
+  useEffect(() => {
+    if (drivers.length > 0 && driverId === "") {
+      setDriverId(String(drivers[0].id));
+    }
+  }, [drivers, driverId]);
 
   useEffect(() => {
     if (slotType === "OUT_OF_POCKET") {
@@ -284,7 +336,8 @@ export default function PredictionsPage() {
                   min={1}
                   max={20}
                   defaultValue={1}
-                  className="mt-1.5 w-full border border-white/20 bg-graphite-950 px-3 py-2.5 font-mono text-sm text-canvas-offwhite focus:border-lime-acid focus:outline-none"
+                  disabled={slotType === "OUT_OF_POCKET"}
+                  className="mt-1.5 w-full border border-white/20 bg-graphite-950 px-3 py-2.5 font-mono text-sm text-canvas-offwhite focus:border-lime-acid focus:outline-none disabled:opacity-40"
                 />
               </label>
 
@@ -400,11 +453,22 @@ export default function PredictionsPage() {
             <h3 className="mt-1 font-display text-xl font-extrabold uppercase">
               2026 WDC & WCC
             </h3>
+            {yearlyPick && (
+              <div className="mt-3 border border-graphite-950/20 bg-white p-3 font-mono text-xs">
+                <div className="font-bold uppercase text-graphite-950">
+                  SEALED: {yearlyPick.wdc_driver_name} / {yearlyPick.wcc_constructor_name}
+                </div>
+                {yearlyPick.bold_call && (
+                  <div className="mt-1 text-canvas-slate">"{yearlyPick.bold_call}"</div>
+                )}
+              </div>
+            )}
             <Form method="post" className="mt-4 space-y-3">
               <input type="hidden" name="intent" value="yearly" />
               <input type="hidden" name="handle" value={activeHandle} />
               <select
                 name="wdc_driver"
+                defaultValue={yearlyPick?.wdc_driver}
                 className="w-full border border-graphite-950/30 bg-white px-3 py-2 text-xs font-mono"
               >
                 {drivers.map((d) => (
@@ -415,6 +479,7 @@ export default function PredictionsPage() {
               </select>
               <select
                 name="wcc_constructor"
+                defaultValue={yearlyPick?.wcc_constructor}
                 className="w-full border border-graphite-950/30 bg-white px-3 py-2 text-xs font-mono"
               >
                 {constructors.map((c) => (

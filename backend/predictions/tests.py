@@ -97,3 +97,50 @@ class PredictionsApiTests(TestCase):
         self.assertEqual(score_res.status_code, 200)
         self.weekend.refresh_from_db()
         self.assertEqual(self.weekend.status, RaceWeekend.Status.SCORED)
+
+    def test_invalid_inputs_return_400_and_preserve_existing(self):
+        # Create a valid RACE_1 pick
+        res1 = self.client.post(
+            reverse("weekly-predictions"),
+            {
+                "handle": "safe_racer",
+                "weekend": self.weekend.id,
+                "slot_type": WeeklyPrediction.SlotType.RACE_1,
+                "topic": WeeklyPrediction.Topic.POSITION,
+                "driver": self.driver.id,
+                "predicted_position": 1,
+                "stake_level": 2,
+            },
+            format="json",
+        )
+        self.assertEqual(res1.status_code, 201)
+
+        # Attempt invalid topic on same slot: should return 400 and keep existing pick
+        res_bad = self.client.post(
+            reverse("weekly-predictions"),
+            {
+                "handle": "safe_racer",
+                "weekend": self.weekend.id,
+                "slot_type": WeeklyPrediction.SlotType.RACE_1,
+                "topic": WeeklyPrediction.Topic.LIFESTYLE,
+                "stake_level": 2,
+            },
+            format="json",
+        )
+        self.assertEqual(res_bad.status_code, 400)
+        self.assertEqual(
+            WeeklyPrediction.objects.filter(
+                predictor__handle="safe_racer",
+                weekend=self.weekend,
+                slot_type=WeeklyPrediction.SlotType.RACE_1,
+            ).count(),
+            1,
+        )
+
+        # Non-integer stake_level should return 400, not 500
+        res_bad_int = self.client.post(
+            reverse("preview-score"),
+            {"weekend": self.weekend.id, "stake_level": "not-an-int"},
+            format="json",
+        )
+        self.assertEqual(res_bad_int.status_code, 400)
