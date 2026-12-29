@@ -1,52 +1,122 @@
+# CORSA // 2026
 
-# corsa
-A community based F1 prediction space :)  
+A community-based Formula 1 prediction space built on **`django-try`**.
 
-Tech Stack -> React frontend + Django backend + PostgreSQL db + Analysis py engine + F1 data sources (f1-replay / OpenF1[https://openf1.org/])
+Inspired by the high-octane editorial aesthetic of [landonorris.com](https://landonorris.com) (deep graphite `#111112`, warm off-white `#F4F4ED`, electric lime `#D2FF00`, and bold condensed display typography).
 
-### Ideas so far 
-- uses f1-replay : good resource for data
-- or multiviwer
-- people can make a yearly prediction and weekly predictions (hidden/not need to see)
-- higher the stake, more points gained : make leaderboard style
-- highest point scorer at the end of the year - gets bragging rights + their name etched on a digital trophy of sorts - wcc trophy type 
-- make a blog for the newbies that wanna participate
-- make a discord channel/group for this
-- from all the data from replay and other stuff, we could 1. build a predictor, 2. use that data to combine multiple pieces of data to understand what the driver is doing on track, and how is it different to his teammate, etc
-- allow people to make personalized profiles :p
-- each person should be able to make 3 predictions tops (2 race related, 1 out of pocket)
-- Prediction topics could be
-  - Position
-  - crashes
-  - dotd
-  - DNFs/DNSs etc
-  - technical stuff
-  - Lifestyle stuff
-  - random drops relative
-- Could have spaces for each track - some details, technical details, who won last time, fastest lap
-- A persons profile should contain all their previous predictions for the season and leaderboards they are part of 
-- we’ll have a 
-1. predictions page to choose the predictions for that weekend
-2. ⁠a leaderboard page with a search bar
-3. ⁠a blog page
-4. ⁠profile page with options to edit and customise everything
+---
 
+## Tech Stack
 
-### Prediction Pipeline:
+- **Frontend:** Remix (React + TypeScript + Tailwind CSS)
+- **Backend:** Django + Django REST Framework (DRF)
+- **Database:** PostgreSQL 16 (with automatic SQLite fallback if `POSTGRES_HOST` is unset)
+- **Analysis Engine:** Python weighted scoring & dynamic pre-FP1 reward bands (`backend/predictions/scoring.py`)
+- **F1 Data Source:** OpenF1 API (`https://api.openf1.org/v1`) with curated 2026 grid & track fallback
 
-Two predictions can be done over the season:
-1. Year end predictions for WDC and WCC (for now)
-2. Weekly Predictions for quali positions and race positions (for now)
+---
 
-This is done by 
-- for weekly predictions [predict before fp1 ends]: historical data will be taken for each driver on the current grid in that track.
-- It also takes in quali positions + any penalties which occur over the weekend
-- Analysis engine takes these attr into the engine (works with a formula + weights for each attr appropriately) which gives out a number
-- This number falls into a range which gives points based on a dynamic reward system based on track data (which will be set before the weekend starts)
-- for yearly preditctions [after the pre-season testing]: Same process but having more broad analysis of data over the years and has a bigger reward. It will be hidden from the user after the time and will be revealed in the end
+## Current Status (Core MVP)
 
-Future enhancement: 
-- most importantly, more attributes or better combining of them to have more accurate analysis
-- forums 
-- the leaderboard page should include being able to join leaderboards
-- Redis caching
+### Implemented
+- **Weekly Predictions (3-Slot Cap):** Enforces up to **2 race-related** picks (`POSITION`, `QUALI_POSITION`, `CRASHES`, `DOTD`, `DNF_DNS`) and **1 out-of-pocket** wildcard (`TECHNICAL`, `LIFESTYLE`, `RANDOM_DROP`) per race weekend, with `1x` / `1.5x` / `2.25x` stake multipliers.
+- **Yearly Championship Vault:** Season-long WDC & WCC predictions hidden from other predictors until season end.
+- **Python Analysis & Dynamic Scoring Engine:**
+  - Combines historical driver finish at the track, qualifying pace/position, track overtaking difficulty, DNF rate, and grid penalties into a `0–100` confidence index.
+  - Maps the index + stake level + track reward multiplier into dynamic reward bands (`FAVORITE`, `CONTENDER`, `UNDERDOG`).
+  - Live preview endpoint (`POST /api/predictions/preview-score/`) updates potential points as you configure your pick.
+- **Searchable Leaderboard:** Global and group standings (`Global Paddock`, `Papaya Sector`) with handle/name search (`?q=`), streaks, and weekly/yearly point breakdowns.
+- **OpenF1 Sync & Seed Command:** `python manage.py seed_corsa` populates constructors, drivers, tracks, 4 race weekends, leaderboard groups, and demo predictors.
+
+### Planned Next
+- Dedicated **Track Spaces** (circuit telemetry, past winners, fastest laps)
+- **Blog** for newcomers
+- **Customizable Profiles** & end-of-season **Digital WCC-style Trophy**
+- Community **Forums** & **Redis** caching
+
+---
+
+## Project Structure
+
+```text
+corsa/
+├── docker-compose.yml        # PostgreSQL 16 + Django + Remix
+├── .env.example              # Environment template
+├── backend/
+│   ├── corsa_project/        # Django settings & root URLs
+│   └── predictions/          # Models, scoring engine, OpenF1 client, DRF API, seed command
+└── frontend/
+    └── app/
+        ├── root.tsx          # Layout & navigation
+        ├── lib/api.ts        # Typed API client
+        └── routes/
+            ├── _index.tsx    # Paddock hub & dynamic reward bands
+            ├── predictions.tsx
+            └── leaderboard.tsx
+```
+
+---
+
+## Running Locally
+
+### Option 1: Docker Compose (Recommended)
+```bash
+cp .env.example .env
+docker compose up --build
+```
+- **Remix Frontend:** `http://localhost:5173`
+- **Django API:** `http://localhost:8000/api/health/`
+- **Run tests:** `docker compose exec backend python manage.py test`
+
+### Option 2: Without Docker (macOS + Homebrew PostgreSQL)
+
+1. **Start PostgreSQL & create DB:**
+   ```bash
+   brew install postgresql@16
+   brew services start postgresql@16
+   createuser -s corsa
+   createdb -O corsa corsa
+   psql -d corsa -c "ALTER USER corsa WITH PASSWORD 'corsa_dev_password';"
+   ```
+
+2. **Configure `.env`:**
+   ```bash
+   cp .env.example .env
+   # Set POSTGRES_HOST=localhost (and update DATABASE_URL to use localhost)
+   ```
+
+3. **Start Django Backend:**
+   ```bash
+   cd backend
+   python3 -m venv .venv
+   source .venv/bin/activate
+   pip install -r requirements.txt
+   python manage.py makemigrations
+   python manage.py migrate
+   python manage.py seed_corsa
+   python manage.py runserver 8000
+   ```
+
+4. **Start Remix Frontend (new terminal):**
+   ```bash
+   cd frontend
+   npm install
+   npm run dev
+   ```
+   Open **`http://localhost:5173`**.
+
+---
+
+## Key API Endpoints
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `GET` | `/api/health/` | Health check & active database engine |
+| `GET` | `/api/weekends/` | Race weekends, track stats, and dynamic reward pools |
+| `GET` | `/api/drivers/` | Active F1 grid & historical pace metrics |
+| `POST` | `/api/predictions/preview-score/` | Live analysis engine confidence & reward preview |
+| `GET` / `POST` | `/api/predictions/weekly/` | List or submit weekly predictions (2 race + 1 OOP) |
+| `GET` / `POST` | `/api/predictions/yearly/` | List or seal hidden WDC/WCC predictions |
+| `POST` | `/api/weekends/<id>/score/` | Score a weekend against race results |
+| `GET` | `/api/leaderboard/` | Searchable standings (`?q=`, `?group=`) |
+| `POST` | `/api/sync/openf1/` | Sync driver metadata from OpenF1 (with fallback) |
