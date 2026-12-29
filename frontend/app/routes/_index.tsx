@@ -1,11 +1,14 @@
 import type { LoaderFunctionArgs, MetaFunction } from "@remix-run/node";
 import { json } from "@remix-run/node";
 import { Link, useLoaderData } from "@remix-run/react";
+import { useState } from "react";
 import { LeaderboardPodium } from "~/components/LeaderboardPodium";
-import { TiltCard } from "~/components/TiltCard";
+import { Circuit3D } from "~/components/three/Circuit3D";
+import { Helmet3D } from "~/components/three/Helmet3D";
 import {
   fetchJson,
   type LeaderboardEntry,
+  type ProfileData,
   type RaceWeekend,
   type WeeklyPrediction,
 } from "~/lib/api";
@@ -19,11 +22,12 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const url = new URL(request.url);
   const handle = url.searchParams.get("handle") || "lando_fan_04";
   try {
-    const [weekends, lbCombined, lbWeekly, myPredictions] = await Promise.all([
+    const [weekends, lbCombined, lbWeekly, myPredictions, profileRes] = await Promise.all([
       fetchJson<RaceWeekend[]>("/api/weekends/"),
       fetchJson<{ entries: LeaderboardEntry[] }>("/api/leaderboard/?mode=combined"),
       fetchJson<{ entries: LeaderboardEntry[] }>("/api/leaderboard/?mode=weekly"),
       fetchJson<WeeklyPrediction[]>(`/api/predictions/weekly/?handle=${encodeURIComponent(handle)}`),
+      fetchJson<ProfileData>(`/api/profile/${encodeURIComponent(handle)}/`).catch(() => null),
     ]);
     return json({
       handle,
@@ -31,6 +35,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
       combinedEntries: lbCombined.entries,
       weeklyEntries: lbWeekly.entries,
       myPredictions,
+      helmetConfig: profileRes?.profile.helmet_config,
       apiOnline: true,
     });
   } catch {
@@ -40,15 +45,19 @@ export async function loader({ request }: LoaderFunctionArgs) {
       combinedEntries: [] as LeaderboardEntry[],
       weeklyEntries: [] as LeaderboardEntry[],
       myPredictions: [] as WeeklyPrediction[],
+      helmetConfig: undefined,
       apiOnline: false,
     });
   }
 }
 
 export default function Index() {
-  const { handle, weekends, combinedEntries, weeklyEntries, myPredictions, apiOnline } =
+  const { handle, weekends, combinedEntries, weeklyEntries, myPredictions, helmetConfig, apiOnline } =
     useLoaderData<typeof loader>();
-  const activeWeekend = weekends.find((w) => w.status === "OPEN") || weekends[0];
+  const defaultWeekend = weekends.find((w) => w.status === "OPEN") || weekends[0];
+  const [selectedWeekendId, setSelectedWeekendId] = useState<number>(defaultWeekend?.id || 0);
+  const activeWeekend =
+    weekends.find((w) => w.id === selectedWeekendId) || defaultWeekend;
   const slots: Array<"RACE_1" | "RACE_2" | "OUT_OF_POCKET"> = [
     "RACE_1",
     "RACE_2",
@@ -93,18 +102,11 @@ export default function Index() {
             </div>
           </div>
 
-          {/* FUNKY 3D SPINNING CORSA CUBE */}
-          <div className="hidden lg:flex items-center justify-center pr-10 float-slow">
-            <div className="scene-3d relative flex h-48 w-48 items-center justify-center">
-              <div className="aero-ring" />
-              <div className="cube-3d">
-                <div className="cube-face cube-front">P1</div>
-                <div className="cube-face cube-back">F1</div>
-                <div className="cube-face cube-right">04</div>
-                <div className="cube-face cube-left">26</div>
-                <div className="cube-face cube-top">★</div>
-                <div className="cube-face cube-bottom">⚡</div>
-              </div>
+          {/* INTERACTIVE 3D RACING HELMET */}
+          <div className="w-full lg:w-[400px] shrink-0">
+            <Helmet3D className="h-72 sm:h-80 w-full" config={helmetConfig} />
+            <div className="text-center font-mono text-[10px] uppercase tracking-widest text-canvas-silver">
+              DRAG TO ORBIT // LIVE TEAM LIVERY
             </div>
           </div>
         </div>
@@ -143,7 +145,7 @@ export default function Index() {
 
             {/* RIGHT: YOUR PREDICTIONS PANEL */}
             <div className="lg:col-span-5">
-              <TiltCard maxTilt={4} className="border border-white/10 bg-graphite-900 p-6 flex flex-col justify-between">
+              <div className="h-full border border-white/10 bg-graphite-900 p-6 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between border-b border-white/10 pb-4">
                     <div>
@@ -229,7 +231,7 @@ export default function Index() {
                     Open Cockpit →
                   </Link>
                 </div>
-              </TiltCard>
+              </div>
             </div>
           </div>
         </div>
@@ -287,7 +289,23 @@ export default function Index() {
                   <span className="text-canvas-offwhite">{activeWeekend.track.last_winner || "TBD"}</span>
                 </p>
               </div>
-              <div className="flex gap-6 font-mono text-xs">
+              <div className="flex flex-wrap items-end gap-6 font-mono text-xs">
+                <label className="block">
+                  <span className="block text-[10px] text-canvas-silver uppercase mb-1">
+                    2027 Calendar Weekend
+                  </span>
+                  <select
+                    value={activeWeekend.id}
+                    onChange={(e) => setSelectedWeekendId(Number(e.target.value))}
+                    className="border border-white/20 bg-graphite-950 px-3 py-2 text-xs text-canvas-offwhite focus:border-lime-acid focus:outline-none"
+                  >
+                    {weekends.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        R{String(w.round_number).padStart(2, "0")} · {w.name} ({w.track.short_name})
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <div>
                   <div className="text-canvas-silver">OVERTAKE DIFF</div>
                   <div className="text-lg font-bold text-lime-acid">
@@ -309,23 +327,32 @@ export default function Index() {
               </div>
             </div>
 
-            <div className="mt-8 grid gap-4 sm:grid-cols-3">
-              {Object.entries(activeWeekend.dynamic_reward_pool || {}).map(([band, info]) => (
-                <TiltCard key={band} maxTilt={6} className="border border-white/10 bg-graphite-950 p-6">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-xs font-bold uppercase tracking-widest text-lime-acid">
-                      {band}
-                    </span>
-                    <span className="font-mono text-xs text-canvas-silver">
-                      INDEX {info.range[0]}–{info.range[1]}
-                    </span>
+            <div className="mt-8 grid gap-6 lg:grid-cols-12 items-center">
+              <div className="lg:col-span-4 border border-white/10 bg-graphite-950 p-4">
+                <div className="font-mono text-[10px] uppercase tracking-widest text-lime-acid">
+                  3D CIRCUIT // {activeWeekend.track.short_name}
+                </div>
+                <Circuit3D trackName={activeWeekend.track.short_name} className="h-48 w-full" />
+              </div>
+
+              <div className="lg:col-span-8 grid gap-4 sm:grid-cols-3">
+                {Object.entries(activeWeekend.dynamic_reward_pool || {}).map(([band, info]) => (
+                  <div key={band} className="border border-white/10 bg-graphite-950 p-6">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-xs font-bold uppercase tracking-widest text-lime-acid">
+                        {band}
+                      </span>
+                      <span className="font-mono text-xs text-canvas-silver">
+                        INDEX {info.range[0]}–{info.range[1]}
+                      </span>
+                    </div>
+                    <div className="mt-4 font-display text-4xl font-extrabold">
+                      +{info.base_points} <span className="text-sm font-mono text-canvas-silver">PTS BASE</span>
+                    </div>
+                    <p className="mt-2 text-xs text-canvas-silver">{info.label}</p>
                   </div>
-                  <div className="mt-4 font-display text-4xl font-extrabold">
-                    +{info.base_points} <span className="text-sm font-mono text-canvas-silver">PTS BASE</span>
-                  </div>
-                  <p className="mt-2 text-xs text-canvas-silver">{info.label}</p>
-                </TiltCard>
-              ))}
+                ))}
+              </div>
             </div>
           </div>
         </section>

@@ -99,6 +99,7 @@ class PredictorProfile(models.Model):
     favorite_driver = models.ForeignKey(
         Driver, on_delete=models.SET_NULL, null=True, blank=True
     )
+    helmet_config = models.JSONField(default=dict, blank=True)
     weekly_points = models.IntegerField(default=0)
     yearly_points = models.IntegerField(default=0)
     total_points = models.IntegerField(default=0)

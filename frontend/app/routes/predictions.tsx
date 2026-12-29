@@ -2,6 +2,7 @@ import type { ActionFunctionArgs, LoaderFunctionArgs, MetaFunction } from "@remi
 import { json } from "@remix-run/node";
 import { Form, useActionData, useLoaderData, useNavigation } from "@remix-run/react";
 import { useEffect, useState } from "react";
+import { Circuit3D } from "~/components/three/Circuit3D";
 import {
   fetchJson,
   type Constructor,
@@ -423,6 +424,18 @@ export default function PredictionsPage() {
         </div>
 
         <div className="space-y-6">
+          {(() => {
+            const currentWeekend = weekends.find((w) => w.id === selectedWeekend) || weekends[0];
+            return currentWeekend ? (
+              <div className="border border-white/10 bg-graphite-900 p-5">
+                <div className="font-mono text-xs uppercase tracking-widest text-lime-acid">
+                  3D TRACK // {currentWeekend.track.short_name}
+                </div>
+                <Circuit3D trackName={currentWeekend.track.short_name} className="h-44 w-full" />
+              </div>
+            ) : null;
+          })()}
+
           <div className="border border-lime-acid/40 bg-graphite-900 p-6">
             <div className="font-mono text-xs uppercase tracking-widest text-lime-acid">
               ANALYSIS ENGINE // LIVE PREVIEW

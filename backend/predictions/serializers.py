@@ -214,6 +214,7 @@ class PredictorProfileSerializer(serializers.ModelSerializer):
             "favorite_driver",
             "favorite_driver_code",
             "favorite_driver_name",
+            "helmet_config",
             "weekly_points",
             "yearly_points",
             "total_points",

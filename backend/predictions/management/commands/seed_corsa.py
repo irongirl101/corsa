@@ -1,7 +1,6 @@
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as dt_timezone
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
-from django.utils import timezone
 
 from predictions.models import (
     Constructor,
@@ -75,27 +74,51 @@ class Command(BaseCommand):
             )
             tracks_by_short[t["short_name"]] = obj
 
-        now = timezone.now()
-        weekends_spec = [
-            (1, "British Grand Prix", "Silverstone", RaceWeekend.Status.OPEN, 2),
-            (2, "Italian Grand Prix", "Monza", RaceWeekend.Status.UPCOMING, 9),
-            (3, "Monaco Grand Prix", "Monaco", RaceWeekend.Status.UPCOMING, 16),
-            (4, "Japanese Grand Prix", "Suzuka", RaceWeekend.Status.UPCOMING, 23),
+        # Clear legacy 2026 sample rounds if present and seed the full 24-race 2027 calendar
+        RaceWeekend.objects.filter(season=2026).delete()
+
+        weekends_spec_2027 = [
+            (1, "Bahrain Grand Prix", "Bahrain", "2027-03-12T12:30:00", "2027-03-14T15:00:00", RaceWeekend.Status.OPEN),
+            (2, "Saudi Arabian Grand Prix", "Jeddah", "2027-03-19T14:30:00", "2027-03-21T17:00:00", RaceWeekend.Status.UPCOMING),
+            (3, "Australian Grand Prix", "Melbourne", "2027-04-02T03:00:00", "2027-04-04T05:00:00", RaceWeekend.Status.UPCOMING),
+            (4, "Japanese Grand Prix", "Suzuka", "2027-04-09T03:30:00", "2027-04-11T05:00:00", RaceWeekend.Status.UPCOMING),
+            (5, "Chinese Grand Prix", "Shanghai", "2027-04-16T04:30:00", "2027-04-18T07:00:00", RaceWeekend.Status.UPCOMING),
+            (6, "Miami Grand Prix", "Miami", "2027-04-30T17:30:00", "2027-05-02T20:00:00", RaceWeekend.Status.UPCOMING),
+            (7, "Canadian Grand Prix", "Montreal", "2027-05-21T17:30:00", "2027-05-23T18:00:00", RaceWeekend.Status.UPCOMING),
+            (8, "Monaco Grand Prix", "Monaco", "2027-06-04T12:30:00", "2027-06-06T13:00:00", RaceWeekend.Status.UPCOMING),
+            (9, "Portuguese Grand Prix", "Portimao", "2027-06-18T13:30:00", "2027-06-20T14:00:00", RaceWeekend.Status.UPCOMING),
+            (10, "British Grand Prix", "Silverstone", "2027-07-02T12:30:00", "2027-07-04T14:00:00", RaceWeekend.Status.UPCOMING),
+            (11, "Austrian Grand Prix", "Spielberg", "2027-07-09T12:30:00", "2027-07-11T13:00:00", RaceWeekend.Status.UPCOMING),
+            (12, "Belgian Grand Prix", "Spa", "2027-07-23T12:30:00", "2027-07-25T13:00:00", RaceWeekend.Status.UPCOMING),
+            (13, "Hungarian Grand Prix", "Budapest", "2027-07-30T12:30:00", "2027-08-01T13:00:00", RaceWeekend.Status.UPCOMING),
+            (14, "Italian Grand Prix", "Monza", "2027-09-03T12:30:00", "2027-09-05T13:00:00", RaceWeekend.Status.UPCOMING),
+            (15, "Spanish Grand Prix (Madrid)", "Madrid", "2027-09-10T12:30:00", "2027-09-12T13:00:00", RaceWeekend.Status.UPCOMING),
+            (16, "Azerbaijan Grand Prix", "Baku", "2027-09-24T10:30:00", "2027-09-26T11:00:00", RaceWeekend.Status.UPCOMING),
+            (17, "Turkish Grand Prix", "Istanbul", "2027-10-01T11:30:00", "2027-10-03T12:00:00", RaceWeekend.Status.UPCOMING),
+            (18, "Singapore Grand Prix", "Singapore", "2027-10-08T10:30:00", "2027-10-10T12:00:00", RaceWeekend.Status.UPCOMING),
+            (19, "United States Grand Prix", "Austin", "2027-10-22T18:30:00", "2027-10-24T19:00:00", RaceWeekend.Status.UPCOMING),
+            (20, "Mexico City Grand Prix", "Mexico City", "2027-10-29T19:30:00", "2027-10-31T20:00:00", RaceWeekend.Status.UPCOMING),
+            (21, "Sao Paulo Grand Prix", "Sao Paulo", "2027-11-05T15:30:00", "2027-11-07T17:00:00", RaceWeekend.Status.UPCOMING),
+            (22, "Las Vegas Grand Prix", "Las Vegas", "2027-11-18T03:30:00", "2027-11-20T06:00:00", RaceWeekend.Status.UPCOMING),
+            (23, "Qatar Grand Prix", "Lusail", "2027-11-26T14:30:00", "2027-11-28T16:00:00", RaceWeekend.Status.UPCOMING),
+            (24, "Abu Dhabi Grand Prix", "Abu Dhabi", "2027-12-03T10:30:00", "2027-12-05T13:00:00", RaceWeekend.Status.UPCOMING),
         ]
         weekend_objs = []
-        for rnd, name, short, st, days_ahead in weekends_spec:
+        for rnd, name, short, fp1_iso, race_iso, st in weekends_spec_2027:
             track = tracks_by_short[short]
             bands = compute_dynamic_reward_bands(
                 track.overtaking_difficulty, track.dnf_rate, track.reward_multiplier
             )
+            fp1_dt = datetime.fromisoformat(fp1_iso).replace(tzinfo=dt_timezone.utc)
+            race_dt = datetime.fromisoformat(race_iso).replace(tzinfo=dt_timezone.utc)
             w, _ = RaceWeekend.objects.update_or_create(
-                season=2026,
+                season=2027,
                 round_number=rnd,
                 defaults={
                     "name": name,
                     "track": track,
-                    "fp1_end_at": now + timedelta(days=days_ahead),
-                    "race_start_at": now + timedelta(days=days_ahead + 2),
+                    "fp1_end_at": fp1_dt,
+                    "race_start_at": race_dt,
                     "status": st,
                     "dynamic_reward_pool": bands,
                 },

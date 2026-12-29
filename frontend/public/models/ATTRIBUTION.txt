@@ -1,0 +1,7 @@
+Helmet
+Creator: CreativeTechLab
+Source: https://poly.pizza/m/uSCGe4LD2v
+License: Creative Commons Attribution 3.0 (CC BY 3.0)
+License URL: https://creativecommons.org/licenses/by/3.0/
+
+The helmet mesh is used as the base model. Its materials are customized at runtime.

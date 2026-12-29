@@ -2,11 +2,16 @@ import type { ActionFunctionArgs, LoaderFunctionArgs, MetaFunction } from "@remi
 import { json } from "@remix-run/node";
 import { Form, Link, useActionData, useFetcher, useLoaderData, useNavigation } from "@remix-run/react";
 import { useEffect, useState } from "react";
-import { TiltCard } from "~/components/TiltCard";
+import {
+  HELMET_FONTS,
+  HELMET_STICKERS,
+  Helmet3D,
+} from "~/components/three/Helmet3D";
 import {
   fetchJson,
   type Constructor,
   type Driver,
+  type HelmetConfig,
   type ProfileData,
 } from "~/lib/api";
 import {
@@ -50,17 +55,19 @@ export async function action({ request }: ActionFunctionArgs) {
   const favoriteDriverRaw = form.get("favorite_driver");
 
   try {
-    const payload =
-      intent === "theme"
-        ? {
-            favorite_team: favoriteTeamRaw ? Number(favoriteTeamRaw) : null,
-          }
-        : {
-            display_name: String(form.get("display_name") || "").trim(),
-            bio: String(form.get("bio") || "").trim(),
-            favorite_team: favoriteTeamRaw ? Number(favoriteTeamRaw) : null,
-            favorite_driver: favoriteDriverRaw ? Number(favoriteDriverRaw) : null,
-          };
+    let payload: Record<string, unknown>;
+    if (intent === "theme") {
+      payload = { favorite_team: favoriteTeamRaw ? Number(favoriteTeamRaw) : null };
+    } else if (intent === "helmet") {
+      payload = { helmet_config: JSON.parse(String(form.get("helmet_config") || "{}")) };
+    } else {
+      payload = {
+        display_name: String(form.get("display_name") || "").trim(),
+        bio: String(form.get("bio") || "").trim(),
+        favorite_team: favoriteTeamRaw ? Number(favoriteTeamRaw) : null,
+        favorite_driver: favoriteDriverRaw ? Number(favoriteDriverRaw) : null,
+      };
+    }
 
     const updated = await fetchJson<ProfileData>(`/api/profile/${encodeURIComponent(handle)}/`, {
       method: "PATCH",
@@ -71,6 +78,8 @@ export async function action({ request }: ActionFunctionArgs) {
       message:
         intent === "theme"
           ? `Theme saved: ${updated.profile.favorite_team_name || "Corsa Default"}.`
+          : intent === "helmet"
+          ? "Custom helmet design saved to your profile."
           : "Profile updated and team theme applied across Corsa.",
       teamName: updated.profile.favorite_team_name,
     });
@@ -97,6 +106,59 @@ export default function ProfilePage() {
     profileData?.profile.favorite_team ? String(profileData.profile.favorite_team) : ""
   );
   const [isEditing, setIsEditing] = useState(false);
+  const [activeStickerId, setActiveStickerId] = useState<string | null>(null);
+
+  const savedHelmet = profileData?.profile.helmet_config;
+  const [helmetConfig, setHelmetConfig] = useState<HelmetConfig>({
+    baseColor: savedHelmet?.baseColor || "#16171a",
+    visorColor: savedHelmet?.visorColor || "#D2FF00",
+    highlightColor: savedHelmet?.highlightColor || "#D2FF00",
+    stickers: savedHelmet?.stickers || [],
+    stickerPositions: savedHelmet?.stickerPositions || {},
+    driverName: savedHelmet?.driverName || profileData?.profile.handle || handle,
+    driverNumber: savedHelmet?.driverNumber || "04",
+    fontStyle: savedHelmet?.fontStyle || "display",
+  });
+
+  useEffect(() => {
+    const hc = profileData?.profile.helmet_config;
+    setHelmetConfig({
+      baseColor: hc?.baseColor || "#16171a",
+      visorColor: hc?.visorColor || "#D2FF00",
+      highlightColor: hc?.highlightColor || "#D2FF00",
+      stickers: hc?.stickers || [],
+      stickerPositions: hc?.stickerPositions || {},
+      driverName: hc?.driverName || profileData?.profile.handle || handle,
+      driverNumber: hc?.driverNumber || "04",
+      fontStyle: hc?.fontStyle || "display",
+    });
+    setActiveStickerId(null);
+  }, [profileData, handle]);
+
+  const placeSticker = (
+    id: string,
+    placement: NonNullable<HelmetConfig["stickerPositions"]>[string]
+  ) => {
+    setHelmetConfig((prev) => ({
+      ...prev,
+      stickers: prev.stickers?.includes(id) ? prev.stickers : [...(prev.stickers || []), id],
+      stickerPositions: { ...prev.stickerPositions, [id]: placement },
+    }));
+    setActiveStickerId(null);
+  };
+
+  const removeSticker = (id: string) => {
+    setHelmetConfig((prev) => {
+      const stickerPositions = { ...prev.stickerPositions };
+      delete stickerPositions[id];
+      return {
+        ...prev,
+        stickers: (prev.stickers || []).filter((sticker) => sticker !== id),
+        stickerPositions,
+      };
+    });
+    setActiveStickerId((active) => (active === id ? null : active));
+  };
 
   useEffect(() => {
     setActiveHandle(handle);
@@ -205,16 +267,11 @@ export default function ProfilePage() {
 
       {/* 2×2 WIREFRAME LAYOUT */}
       <div className="mt-10 grid gap-6 lg:grid-cols-2">
-        {/* TOP-LEFT: AVATAR PEDESTAL (3D ORBIT) */}
-        <TiltCard maxTilt={6} className="border border-team-border bg-team-surface p-8 flex flex-col items-center justify-center text-center min-h-[280px]">
-          <div className="relative flex h-32 w-32 items-center justify-center float-slow">
-            <div className="aero-ring" />
-            <div className="flex h-28 w-28 items-center justify-center rounded-full border-4 border-lime-acid bg-graphite-950 font-display text-4xl font-extrabold text-lime-acid shadow-2xl">
-              {initials}
-            </div>
-          </div>
+        {/* TOP-LEFT: 3D HELMET AVATAR PEDESTAL */}
+        <div className="border border-team-border bg-team-surface p-6 flex flex-col items-center justify-center text-center min-h-[280px]">
+          <Helmet3D className="h-56 w-full" config={helmetConfig} />
 
-          <h2 className="mt-6 font-display text-3xl font-extrabold uppercase">
+          <h2 className="mt-2 font-display text-3xl font-extrabold uppercase">
             {profile?.display_name || activeHandle}
           </h2>
           <p className="font-mono text-xs text-canvas-silver">@{profile?.handle || activeHandle}</p>
@@ -229,10 +286,10 @@ export default function ProfilePage() {
               </span>
             )}
           </div>
-        </TiltCard>
+        </div>
 
         {/* TOP-RIGHT: STATS */}
-        <TiltCard maxTilt={5} className="border border-white/10 bg-graphite-900 p-8 flex flex-col justify-between min-h-[280px]">
+        <div className="border border-white/10 bg-graphite-900 p-8 flex flex-col justify-between min-h-[280px]">
           <div>
             <div className="font-mono text-xs uppercase tracking-widest text-lime-acid">
               STATS
@@ -277,7 +334,7 @@ export default function ProfilePage() {
               <div className="font-bold">{stats?.predictions_count ?? 0}</div>
             </div>
           </div>
-        </TiltCard>
+        </div>
 
         {/* BOTTOM-LEFT: DETAILS (EDITABLE) */}
         <div className="border border-white/10 bg-graphite-900 p-8">
@@ -491,6 +548,267 @@ export default function ProfilePage() {
             </button>
           ))}
         </div>
+      </div>
+
+      {/* HELMET STUDIO CUSTOMIZER */}
+      <div className="mt-10 border border-team-border bg-graphite-900 p-8">
+        <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end border-b border-white/10 pb-5">
+          <div>
+            <div className="font-mono text-xs uppercase tracking-widest text-lime-acid">
+              HELMET STUDIO // LIVE 3D CUSTOMIZER
+            </div>
+            <h3 className="mt-1 font-display text-2xl font-extrabold uppercase">
+              CUSTOMIZE YOUR HELMET
+            </h3>
+          </div>
+          <span className="font-mono text-[11px] text-canvas-silver">
+            DRAG TO ROTATE // PLACE STICKERS ON THE HELMET
+          </span>
+        </div>
+
+        <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
+          <div className="border border-white/10 bg-[#111318]">
+            <Helmet3D
+              className="h-80 w-full"
+              config={helmetConfig}
+              activeStickerId={activeStickerId}
+              onStickerPlace={placeSticker}
+            />
+          </div>
+          <div className="flex flex-col justify-end border border-white/10 bg-graphite-950 p-4">
+            <div className="font-mono text-xs font-bold uppercase text-lime-acid">
+              Manual sticker placement
+            </div>
+            <p className="mt-2 font-mono text-xs leading-relaxed text-canvas-silver">
+              Choose a sticker below, then click its position on the helmet. Drag the model to inspect
+              the other sides before placing.
+            </p>
+            <a
+              className="mt-4 font-mono text-[10px] text-canvas-silver underline underline-offset-2 hover:text-white"
+              href="https://poly.pizza/m/uSCGe4LD2v"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Helmet model by CreativeTechLab · CC BY 3.0
+            </a>
+          </div>
+        </div>
+
+        <Form method="post" className="mt-6 space-y-6">
+          <input type="hidden" name="intent" value="helmet" />
+          <input type="hidden" name="handle" value={activeHandle} />
+          <input type="hidden" name="helmet_config" value={JSON.stringify(helmetConfig)} />
+
+          <div className="grid gap-6 sm:grid-cols-3">
+            {/* 1. VISOR COLOR */}
+            <div className="border border-white/10 bg-graphite-950 p-4">
+              <div className="font-mono text-xs font-bold uppercase text-canvas-silver mb-3">
+                1. Visor Color
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {["#D2FF00", "#FF8000", "#FF2800", "#27F4D2", "#64C4FF", "#E0B84C", "#18181B"].map(
+                  (c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setHelmetConfig((p) => ({ ...p, visorColor: c }))}
+                      className={`h-7 w-7 rounded-full border-2 ${
+                        helmetConfig.visorColor === c ? "border-white scale-110" : "border-white/20"
+                      }`}
+                      style={{ backgroundColor: c }}
+                    />
+                  )
+                )}
+                <input
+                  type="color"
+                  value={helmetConfig.visorColor || "#D2FF00"}
+                  onChange={(e) =>
+                    setHelmetConfig((p) => ({ ...p, visorColor: e.target.value }))
+                  }
+                  className="h-7 w-9 cursor-pointer bg-transparent"
+                  title="Custom Visor Color"
+                />
+              </div>
+            </div>
+
+            {/* 2. BASE HELMET COLOR */}
+            <div className="border border-white/10 bg-graphite-950 p-4">
+              <div className="font-mono text-xs font-bold uppercase text-canvas-silver mb-3">
+                2. Base Helmet Color
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {["#16171a", "#F4F4ED", "#FF8000", "#C8102E", "#041E42", "#0B3B2E", "#2C2F36"].map(
+                  (c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setHelmetConfig((p) => ({ ...p, baseColor: c }))}
+                      className={`h-7 w-7 rounded-full border-2 ${
+                        helmetConfig.baseColor === c ? "border-lime-acid scale-110" : "border-white/20"
+                      }`}
+                      style={{ backgroundColor: c }}
+                    />
+                  )
+                )}
+                <input
+                  type="color"
+                  value={helmetConfig.baseColor || "#16171a"}
+                  onChange={(e) =>
+                    setHelmetConfig((p) => ({ ...p, baseColor: e.target.value }))
+                  }
+                  className="h-7 w-9 cursor-pointer bg-transparent"
+                  title="Custom Base Color"
+                />
+              </div>
+            </div>
+
+            {/* 3. HIGHLIGHT COLOR */}
+            <div className="border border-white/10 bg-graphite-950 p-4">
+              <div className="font-mono text-xs font-bold uppercase text-canvas-silver mb-3">
+                3. Highlight Color
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {["#D2FF00", "#FF8000", "#FF2800", "#4A8BFF", "#27F4D2", "#E0B84C", "#FFFFFF"].map(
+                  (c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setHelmetConfig((p) => ({ ...p, highlightColor: c }))}
+                      className={`h-7 w-7 rounded-full border-2 ${
+                        helmetConfig.highlightColor === c
+                          ? "border-white scale-110"
+                          : "border-white/20"
+                      }`}
+                      style={{ backgroundColor: c }}
+                    />
+                  )
+                )}
+                <input
+                  type="color"
+                  value={helmetConfig.highlightColor || "#D2FF00"}
+                  onChange={(e) =>
+                    setHelmetConfig((p) => ({ ...p, highlightColor: e.target.value }))
+                  }
+                  className="h-7 w-9 cursor-pointer bg-transparent"
+                  title="Custom Highlight Color"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 4. MANUAL STICKER PLACEMENT */}
+          <div className="border border-white/10 bg-graphite-950 p-4">
+            <div className="font-mono text-xs font-bold uppercase text-canvas-silver mb-3">
+              4. Stickers
+            </div>
+            <p className="mb-3 font-mono text-[11px] text-canvas-silver">
+              Select a sticker, then click the helmet to place it. Select a placed sticker to move it.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {HELMET_STICKERS.map((s) => {
+                const placed = (helmetConfig.stickers || []).includes(s.id);
+                const active = activeStickerId === s.id;
+                return (
+                  <div key={s.id} className="flex items-stretch">
+                    <button
+                      type="button"
+                      onClick={() => setActiveStickerId(active ? null : s.id)}
+                      className={`border px-4 py-2 font-mono text-xs font-bold uppercase transition-colors ${
+                        active
+                          ? "border-lime-acid bg-lime-acid text-on-accent"
+                          : placed
+                          ? "border-white/50 text-canvas-offwhite hover:border-white"
+                          : "border-white/20 text-canvas-silver hover:border-white/40"
+                      }`}
+                    >
+                      {placed ? `Move ${s.label}` : `Place ${s.label}`}
+                    </button>
+                    {placed && (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${s.label}`}
+                        onClick={() => removeSticker(s.id)}
+                        className="border border-l-0 border-white/20 px-2 font-mono text-xs text-canvas-silver hover:text-white"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            {activeStickerId && (
+              <p className="mt-3 font-mono text-[11px] text-lime-acid">
+                {`PLACEMENT MODE: click a visible point on the helmet to place ${HELMET_STICKERS.find((s) => s.id === activeStickerId)?.label}.`}
+              </p>
+            )}
+          </div>
+
+          {/* 5. USERNAME + NUMBER + PREFERRED FONT */}
+          <div className="grid gap-4 sm:grid-cols-3 border border-white/10 bg-graphite-950 p-4">
+            <label className="block">
+              <span className="font-mono text-xs font-bold uppercase text-canvas-silver">
+                5a. Name on Helmet
+              </span>
+              <input
+                type="text"
+                maxLength={12}
+                value={helmetConfig.driverName || ""}
+                onChange={(e) =>
+                  setHelmetConfig((p) => ({ ...p, driverName: e.target.value }))
+                }
+                placeholder="CORSA"
+                className="mt-1.5 w-full border border-white/20 bg-graphite-900 px-3 py-2 font-mono text-sm uppercase text-canvas-offwhite focus:border-lime-acid focus:outline-none"
+              />
+            </label>
+
+            <label className="block">
+              <span className="font-mono text-xs font-bold uppercase text-canvas-silver">
+                5b. Number
+              </span>
+              <input
+                type="text"
+                maxLength={3}
+                value={helmetConfig.driverNumber || ""}
+                onChange={(e) =>
+                  setHelmetConfig((p) => ({ ...p, driverNumber: e.target.value }))
+                }
+                placeholder="04"
+                className="mt-1.5 w-full border border-white/20 bg-graphite-900 px-3 py-2 font-mono text-sm uppercase text-canvas-offwhite focus:border-lime-acid focus:outline-none"
+              />
+            </label>
+
+            <label className="block">
+              <span className="font-mono text-xs font-bold uppercase text-canvas-silver">
+                5c. Preferred Font
+              </span>
+              <select
+                value={helmetConfig.fontStyle || "display"}
+                onChange={(e) =>
+                  setHelmetConfig((p) => ({
+                    ...p,
+                    fontStyle: e.target.value as HelmetConfig["fontStyle"],
+                  }))
+                }
+                className="mt-1.5 w-full border border-white/20 bg-graphite-900 px-3 py-2 text-sm text-canvas-offwhite focus:border-lime-acid focus:outline-none"
+              >
+                {HELMET_FONTS.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <button
+            type="submit"
+            disabled={navigation.state === "submitting"}
+            className="w-full bg-lime-acid py-4 font-mono text-sm font-bold uppercase tracking-wider text-on-accent"
+          >
+            {navigation.state === "submitting" ? "SAVING HELMET..." : "SAVE HELMET DESIGN →"}
+          </button>
+        </Form>
       </div>
     </div>
   );

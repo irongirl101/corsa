@@ -71,22 +71,30 @@ export default function LeaderboardPage() {
           </h1>
         </div>
 
-        <Form method="get" className="flex w-full max-w-md gap-2">
-          {group && <input type="hidden" name="group" value={group} />}
-          <input
-            type="search"
-            name="q"
-            defaultValue={q}
-            placeholder="Search predictor handle or name..."
-            className="flex-1 border border-white/20 bg-graphite-900 px-4 py-2.5 font-mono text-xs text-canvas-offwhite focus:border-lime-acid focus:outline-none"
-          />
-          <button
-            type="submit"
-            className="bg-lime-acid px-5 py-2.5 font-mono text-xs font-bold uppercase text-on-accent"
+        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+          <Link
+            to="/leaderboard/trophy"
+            className="border border-lime-acid bg-team-soft px-4 py-2.5 font-mono text-xs font-bold uppercase text-lime-acid hover:bg-lime-acid hover:text-on-accent transition-colors"
           >
-            Search
-          </button>
-        </Form>
+            3D WCC Trophy →
+          </Link>
+          <Form method="get" className="flex flex-1 md:w-80 gap-2">
+            {group && <input type="hidden" name="group" value={group} />}
+            <input
+              type="search"
+              name="q"
+              defaultValue={q}
+              placeholder="Search predictor handle or name..."
+              className="flex-1 border border-white/20 bg-graphite-900 px-4 py-2.5 font-mono text-xs text-canvas-offwhite focus:border-lime-acid focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="bg-lime-acid px-5 py-2.5 font-mono text-xs font-bold uppercase text-on-accent"
+            >
+              Search
+            </button>
+          </Form>
+        </div>
       </div>
 
       <div className="mt-6 flex flex-wrap gap-2">

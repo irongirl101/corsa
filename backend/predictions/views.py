@@ -444,6 +444,8 @@ def profile_detail(request, handle: str):
                         status=status.HTTP_404_NOT_FOUND,
                     )
                 profile.favorite_driver = driver
+        if "helmet_config" in request.data and isinstance(request.data["helmet_config"], dict):
+            profile.helmet_config = request.data["helmet_config"]
         profile.save()
 
     profile = PredictorProfile.objects.select_related(

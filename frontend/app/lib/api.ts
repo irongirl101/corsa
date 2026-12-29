@@ -104,6 +104,23 @@ export interface LeaderboardGroup {
   rank?: number;
 }
 
+export interface HelmetConfig {
+  baseColor?: string;
+  visorColor?: string;
+  highlightColor?: string;
+  stickers?: string[];
+  stickerPositions?: Record<
+    string,
+    {
+      position: [number, number, number];
+      normal: [number, number, number];
+    }
+  >;
+  driverName?: string;
+  driverNumber?: string;
+  fontStyle?: "display" | "mono" | "sans" | "serif" | "condensed";
+}
+
 export interface ProfileData {
   profile: {
     id: number;
@@ -118,6 +135,7 @@ export interface ProfileData {
     favorite_driver: number | null;
     favorite_driver_code: string | null;
     favorite_driver_name: string | null;
+    helmet_config?: HelmetConfig;
     weekly_points: number;
     yearly_points: number;
     total_points: number;
