@@ -401,7 +401,7 @@ export default function PredictionsPage() {
                     onClick={() => setStakeLevel(s.level)}
                     className={`border py-2.5 font-mono text-xs font-bold uppercase transition-colors ${
                       stakeLevel === s.level
-                        ? "border-lime-acid bg-lime-acid text-graphite-950"
+                        ? "border-lime-acid bg-lime-acid text-on-accent"
                         : "border-white/20 bg-graphite-950 text-canvas-silver hover:border-white/40"
                     }`}
                   >
@@ -415,7 +415,7 @@ export default function PredictionsPage() {
             <button
               type="submit"
               disabled={navigation.state === "submitting"}
-              className="w-full bg-lime-acid py-4 font-mono text-sm font-bold uppercase tracking-wider text-graphite-950 transition-transform hover:-translate-y-0.5 disabled:opacity-50"
+              className="w-full bg-lime-acid py-4 font-mono text-sm font-bold uppercase tracking-wider text-on-accent transition-transform hover:-translate-y-0.5 disabled:opacity-50"
             >
               {navigation.state === "submitting" ? "LOCKING IN..." : "LOCK WEEKLY PREDICTION →"}
             </button>

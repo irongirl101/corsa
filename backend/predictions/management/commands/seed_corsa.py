@@ -120,20 +120,22 @@ class Command(BaseCommand):
         )
 
         demo_users = [
-            ("lando_fan_04", "Lando Fan 04", "NOR", 415, 0, 4),
-            ("apex_tactician", "Maya Chen", "LEC", 390, 0, 3),
-            ("undercut_king", "Liam Vance", "VER", 345, 0, 2),
-            ("drs_train", "Sora Takahashi", "PIA", 310, 0, 2),
-            ("box_box_now", "Elena Rossi", "HAM", 265, 0, 1),
+            ("lando_fan_04", "Lando Fan 04", "NOR", "McLaren", 415, 120, 4, "Papaya forever. Always betting big on Sector 2."),
+            ("apex_tactician", "Maya Chen", "LEC", "Ferrari", 440, 60, 3, "Tifosi strategist chasing pole-to-flag perfection."),
+            ("undercut_king", "Liam Vance", "VER", "Red Bull Racing", 345, 140, 2, "Early pit stops and high-stake podium swings."),
+            ("drs_train", "Sora Takahashi", "PIA", "McLaren", 310, 80, 2, "Clean laps, zero penalties, maximum points."),
+            ("box_box_now", "Elena Rossi", "HAM", "Ferrari", 265, 95, 1, "Out-of-pocket specialist & late-braking believer."),
         ]
         active_weekend = weekend_objs[0]
-        for handle, display, fav_code, w_pts, y_pts, streak in demo_users:
+        for handle, display, fav_code, fav_team_name, w_pts, y_pts, streak, bio in demo_users:
             user, _ = User.objects.get_or_create(username=handle)
             prof, _ = PredictorProfile.objects.update_or_create(
                 handle=handle,
                 defaults={
                     "user": user,
                     "display_name": display,
+                    "bio": bio,
+                    "favorite_team": constructors_by_name.get(fav_team_name),
                     "favorite_driver": drivers_by_code.get(fav_code),
                     "weekly_points": w_pts,
                     "yearly_points": y_pts,

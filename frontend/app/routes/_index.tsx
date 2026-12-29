@@ -1,66 +1,241 @@
-import type { MetaFunction } from "@remix-run/node";
+import type { LoaderFunctionArgs, MetaFunction } from "@remix-run/node";
 import { json } from "@remix-run/node";
 import { Link, useLoaderData } from "@remix-run/react";
-import { fetchJson, type LeaderboardEntry, type RaceWeekend } from "~/lib/api";
+import { LeaderboardPodium } from "~/components/LeaderboardPodium";
+import { TiltCard } from "~/components/TiltCard";
+import {
+  fetchJson,
+  type LeaderboardEntry,
+  type RaceWeekend,
+  type WeeklyPrediction,
+} from "~/lib/api";
 
 export const meta: MetaFunction = () => [
   { title: "CORSA // F1 Community Prediction Space" },
   { name: "description", content: "High-octane F1 weekly & championship predictions." },
 ];
 
-export async function loader() {
+export async function loader({ request }: LoaderFunctionArgs) {
+  const url = new URL(request.url);
+  const handle = url.searchParams.get("handle") || "lando_fan_04";
   try {
-    const [weekends, lb] = await Promise.all([
+    const [weekends, lbCombined, lbWeekly, myPredictions] = await Promise.all([
       fetchJson<RaceWeekend[]>("/api/weekends/"),
-      fetchJson<{ entries: LeaderboardEntry[] }>("/api/leaderboard/"),
+      fetchJson<{ entries: LeaderboardEntry[] }>("/api/leaderboard/?mode=combined"),
+      fetchJson<{ entries: LeaderboardEntry[] }>("/api/leaderboard/?mode=weekly"),
+      fetchJson<WeeklyPrediction[]>(`/api/predictions/weekly/?handle=${encodeURIComponent(handle)}`),
     ]);
-    return json({ weekends, topEntries: lb.entries.slice(0, 3), apiOnline: true });
+    return json({
+      handle,
+      weekends,
+      combinedEntries: lbCombined.entries,
+      weeklyEntries: lbWeekly.entries,
+      myPredictions,
+      apiOnline: true,
+    });
   } catch {
-    return json({ weekends: [] as RaceWeekend[], topEntries: [] as LeaderboardEntry[], apiOnline: false });
+    return json({
+      handle,
+      weekends: [] as RaceWeekend[],
+      combinedEntries: [] as LeaderboardEntry[],
+      weeklyEntries: [] as LeaderboardEntry[],
+      myPredictions: [] as WeeklyPrediction[],
+      apiOnline: false,
+    });
   }
 }
 
 export default function Index() {
-  const { weekends, topEntries, apiOnline } = useLoaderData<typeof loader>();
+  const { handle, weekends, combinedEntries, weeklyEntries, myPredictions, apiOnline } =
+    useLoaderData<typeof loader>();
   const activeWeekend = weekends.find((w) => w.status === "OPEN") || weekends[0];
+  const slots: Array<"RACE_1" | "RACE_2" | "OUT_OF_POCKET"> = [
+    "RACE_1",
+    "RACE_2",
+    "OUT_OF_POCKET",
+  ];
 
   return (
     <div>
-      <section className="lando-grid-bg relative overflow-hidden border-b border-white/10 bg-graphite-950 py-20 sm:py-28">
-        <div className="mx-auto max-w-7xl px-6">
-          <div className="mb-6 inline-flex items-center gap-2 border border-lime-acid/40 bg-lime-acid/10 px-3 py-1 font-mono text-xs uppercase tracking-widest text-lime-acid">
-            <span className="h-2 w-2 rounded-full bg-lime-acid animate-pulse" />
-            {apiOnline ? "2026 SEASON // TELEMETRY ONLINE" : "2026 SEASON // START BACKEND TO SYNC"}
+      {/* HERO: Deep Graphite + Team Accent + Floating 3D Cube */}
+      <section className="lando-grid-bg relative overflow-hidden border-b border-white/10 bg-graphite-950 py-20 sm:py-24">
+        <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-12 px-6 lg:flex-row lg:items-center">
+          <div>
+            <div className="mb-6 inline-flex items-center gap-2 border border-team-border bg-team-soft px-3 py-1 font-mono text-xs uppercase tracking-widest text-lime-acid">
+              <span className="h-2 w-2 rounded-full bg-lime-acid animate-pulse" />
+              {apiOnline ? "2026 SEASON // TELEMETRY ONLINE" : "2026 SEASON // START BACKEND TO SYNC"}
+            </div>
+
+            <h1 className="font-display text-5xl font-extrabold uppercase leading-[0.92] tracking-tight sm:text-7xl lg:text-8xl">
+              PREDICT THE <br />
+              <span className="text-lime-acid">GRID.</span> OWN THE <br />
+              CHAMPIONSHIP.
+            </h1>
+
+            <p className="mt-6 max-w-2xl text-base text-canvas-silver sm:text-lg">
+              Two race calls. One out-of-pocket wildcard. Powered by historical track telemetry,
+              qualifying pace, and dynamic pre-FP1 reward bands.
+            </p>
+
+            <div className="mt-10 flex flex-wrap gap-4">
+              <Link
+                to="/predictions"
+                className="bg-lime-acid px-7 py-4 font-mono text-sm font-bold uppercase tracking-wider text-on-accent transition-transform hover:-translate-y-0.5"
+              >
+                Lock Weekend Picks →
+              </Link>
+              <Link
+                to="/profile"
+                className="border border-white/20 px-7 py-4 font-mono text-sm font-bold uppercase tracking-wider text-canvas-offwhite transition-colors hover:border-lime-acid hover:text-lime-acid"
+              >
+                Customize Team Theme
+              </Link>
+            </div>
           </div>
 
-          <h1 className="font-display text-5xl font-extrabold uppercase leading-[0.92] tracking-tight sm:text-7xl lg:text-8xl">
-            PREDICT THE <br />
-            <span className="text-lime-acid">GRID.</span> OWN THE <br />
-            CHAMPIONSHIP.
-          </h1>
-
-          <p className="mt-6 max-w-2xl text-base text-canvas-silver sm:text-lg">
-            Two race calls. One out-of-pocket wildcard. Powered by historical track telemetry,
-            qualifying pace, and dynamic pre-FP1 reward bands.
-          </p>
-
-          <div className="mt-10 flex flex-wrap gap-4">
-            <Link
-              to="/predictions"
-              className="bg-lime-acid px-7 py-4 font-mono text-sm font-bold uppercase tracking-wider text-graphite-950 transition-transform hover:-translate-y-0.5"
-            >
-              Lock Weekend Picks →
-            </Link>
-            <Link
-              to="/leaderboard"
-              className="border border-white/20 px-7 py-4 font-mono text-sm font-bold uppercase tracking-wider text-canvas-offwhite transition-colors hover:border-lime-acid hover:text-lime-acid"
-            >
-              View Standings
-            </Link>
+          {/* FUNKY 3D SPINNING CORSA CUBE */}
+          <div className="hidden lg:flex items-center justify-center pr-10 float-slow">
+            <div className="scene-3d relative flex h-48 w-48 items-center justify-center">
+              <div className="aero-ring" />
+              <div className="cube-3d">
+                <div className="cube-face cube-front">P1</div>
+                <div className="cube-face cube-back">F1</div>
+                <div className="cube-face cube-right">04</div>
+                <div className="cube-face cube-left">26</div>
+                <div className="cube-face cube-top">★</div>
+                <div className="cube-face cube-bottom">⚡</div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
+      {/* CORSA DASHBOARD: LEADERBOARD SO FAR (3D PODIUM) + YOUR PREDICTIONS */}
+      <section className="border-b border-white/10 bg-graphite-950 py-14">
+        <div className="mx-auto max-w-7xl px-6">
+          <div className="mb-6 flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
+            <div>
+              <div className="font-mono text-xs uppercase tracking-widest text-lime-acid">
+                LIVE SNAPSHOT // COMBINED &amp; WEEKLY
+              </div>
+              <h2 className="mt-1 font-display text-3xl font-extrabold uppercase sm:text-4xl">
+                LEADERBOARD &amp; YOUR PICKS
+              </h2>
+            </div>
+            <Link
+              to={`/profile?handle=${encodeURIComponent(handle)}`}
+              className="font-mono text-xs uppercase text-canvas-silver hover:text-lime-acid"
+            >
+              Viewing @{handle} →
+            </Link>
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-12">
+            {/* LEFT: 3D PODIUM + TABLE */}
+            <div className="lg:col-span-7">
+              <LeaderboardPodium
+                combinedEntries={combinedEntries}
+                weeklyEntries={weeklyEntries}
+                maxRows={5}
+                showFooterLink
+              />
+            </div>
+
+            {/* RIGHT: YOUR PREDICTIONS PANEL */}
+            <div className="lg:col-span-5">
+              <TiltCard maxTilt={4} className="border border-white/10 bg-graphite-900 p-6 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between border-b border-white/10 pb-4">
+                    <div>
+                      <div className="font-mono text-[11px] uppercase tracking-widest text-lime-acid">
+                        YOUR PREDICTIONS
+                      </div>
+                      <h3 className="mt-0.5 font-display text-2xl font-extrabold uppercase">
+                        @{handle}
+                      </h3>
+                    </div>
+                    <Link
+                      to={`/predictions?handle=${encodeURIComponent(handle)}`}
+                      className="bg-lime-acid px-3 py-1.5 font-mono text-[11px] font-bold uppercase text-on-accent"
+                    >
+                      Edit →
+                    </Link>
+                  </div>
+
+                  <div className="mt-5 space-y-3">
+                    {slots.map((slot) => {
+                      const pick = myPredictions.find(
+                        (p) =>
+                          p.slot_type === slot &&
+                          (!activeWeekend || p.weekend === activeWeekend.id)
+                      );
+                      return (
+                        <div
+                          key={slot}
+                          className={`border p-4 transition-colors ${
+                            pick
+                              ? "border-team-border bg-team-surface"
+                              : "border-dashed border-white/20 bg-graphite-950/60"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between font-mono text-[11px]">
+                            <span className="font-bold text-lime-acid">{slot}</span>
+                            {pick ? (
+                              <span className="text-canvas-silver">STAKE {pick.stake_level}x</span>
+                            ) : (
+                              <span className="text-canvas-silver">OPEN</span>
+                            )}
+                          </div>
+                          {pick ? (
+                            <div className="mt-2 flex items-end justify-between gap-2">
+                              <div>
+                                <div className="font-display text-lg font-extrabold uppercase">
+                                  {pick.driver_code
+                                    ? `${pick.driver_code} · P${pick.predicted_position ?? "?"}`
+                                    : pick.topic}
+                                </div>
+                                {pick.predicted_text && (
+                                  <p className="mt-0.5 text-xs text-canvas-silver line-clamp-2">
+                                    {pick.predicted_text}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="font-mono text-xs font-bold text-lime-acid shrink-0">
+                                +{pick.potential_points} PTS
+                              </div>
+                            </div>
+                          ) : (
+                            <Link
+                              to={`/predictions?handle=${encodeURIComponent(handle)}`}
+                              className="mt-2 inline-block font-mono text-xs text-canvas-silver hover:text-lime-acid"
+                            >
+                              + Lock a call for this slot →
+                            </Link>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="mt-6 border-t border-white/10 pt-4 flex items-center justify-between font-mono text-xs">
+                  <span className="text-canvas-silver uppercase">
+                    {activeWeekend ? activeWeekend.name : "2026 Season"}
+                  </span>
+                  <Link
+                    to={`/predictions?handle=${encodeURIComponent(handle)}`}
+                    className="text-lime-acid font-bold uppercase hover:underline"
+                  >
+                    Open Cockpit →
+                  </Link>
+                </div>
+              </TiltCard>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* EDITORIAL CANVAS: Warm Off-White Dualism Section */}
       <section className="bg-canvas-offwhite text-graphite-950 py-16 sm:py-20">
         <div className="mx-auto max-w-7xl px-6">
           <div className="grid gap-8 md:grid-cols-2">
@@ -83,11 +258,11 @@ export default function Index() {
                 02 // OFF TRACK
               </div>
               <h2 className="mt-3 font-display text-3xl font-extrabold uppercase tracking-tight">
-                OUT-OF-POCKET & VAULT
+                OUT-OF-POCKET &amp; VAULT
               </h2>
               <p className="mt-3 text-sm leading-relaxed text-canvas-silver">
                 Every weekend gives you 1 wildcard slot for paddock lifestyle, technical upgrades, or
-                random drops—plus a hidden season-long WDC & WCC championship vault revealed at the
+                random drops—plus a hidden season-long WDC &amp; WCC championship vault revealed at the
                 finale.
               </p>
             </div>
@@ -95,6 +270,7 @@ export default function Index() {
         </div>
       </section>
 
+      {/* ACTIVE WEEKEND + DYNAMIC REWARD BANDS */}
       {activeWeekend && (
         <section className="border-t border-white/10 bg-graphite-900 py-16">
           <div className="mx-auto max-w-7xl px-6">
@@ -135,7 +311,7 @@ export default function Index() {
 
             <div className="mt-8 grid gap-4 sm:grid-cols-3">
               {Object.entries(activeWeekend.dynamic_reward_pool || {}).map(([band, info]) => (
-                <div key={band} className="border border-white/10 bg-graphite-950 p-6">
+                <TiltCard key={band} maxTilt={6} className="border border-white/10 bg-graphite-950 p-6">
                   <div className="flex items-center justify-between">
                     <span className="font-mono text-xs font-bold uppercase tracking-widest text-lime-acid">
                       {band}
@@ -148,44 +324,7 @@ export default function Index() {
                     +{info.base_points} <span className="text-sm font-mono text-canvas-silver">PTS BASE</span>
                   </div>
                   <p className="mt-2 text-xs text-canvas-silver">{info.label}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {topEntries.length > 0 && (
-        <section className="border-t border-white/10 bg-graphite-950 py-16">
-          <div className="mx-auto max-w-7xl px-6">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-2xl font-extrabold uppercase">
-                PADDOCK LEADERS
-              </h2>
-              <Link to="/leaderboard" className="font-mono text-xs uppercase text-lime-acid hover:underline">
-                Full Standings →
-              </Link>
-            </div>
-            <div className="mt-6 grid gap-4 sm:grid-cols-3">
-              {topEntries.map((entry) => (
-                <div
-                  key={entry.id}
-                  className="border border-white/10 bg-graphite-900 p-6 flex items-center justify-between"
-                >
-                  <div>
-                    <div className="font-mono text-xs text-lime-acid">P{entry.rank}</div>
-                    <div className="mt-1 font-display text-xl font-bold uppercase">
-                      {entry.display_name}
-                    </div>
-                    <div className="font-mono text-xs text-canvas-silver">@{entry.handle}</div>
-                  </div>
-                  <div className="text-right">
-                    <div className="font-display text-3xl font-extrabold text-lime-acid">
-                      {entry.total_points}
-                    </div>
-                    <div className="font-mono text-[10px] text-canvas-silver">PTS</div>
-                  </div>
-                </div>
+                </TiltCard>
               ))}
             </div>
           </div>

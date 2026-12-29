@@ -147,8 +147,18 @@ class YearlyPredictionSerializer(serializers.ModelSerializer):
 
 class LeaderboardEntrySerializer(serializers.ModelSerializer):
     rank = serializers.IntegerField(read_only=True)
+    display_points = serializers.IntegerField(read_only=True)
     favorite_driver_code = serializers.CharField(
         source="favorite_driver.code", read_only=True, default=None
+    )
+    favorite_team_name = serializers.CharField(
+        source="favorite_team.name", read_only=True, default=None
+    )
+    favorite_team_short = serializers.CharField(
+        source="favorite_team.short_name", read_only=True, default=None
+    )
+    favorite_team_color = serializers.CharField(
+        source="favorite_team.color", read_only=True, default=None
     )
     predictions_count = serializers.IntegerField(read_only=True)
 
@@ -160,12 +170,56 @@ class LeaderboardEntrySerializer(serializers.ModelSerializer):
             "display_name",
             "handle",
             "favorite_driver_code",
+            "favorite_team_name",
+            "favorite_team_short",
+            "favorite_team_color",
+            "weekly_points",
+            "yearly_points",
+            "total_points",
+            "display_points",
+            "streak",
+            "predictions_count",
+        ]
+
+
+class PredictorProfileSerializer(serializers.ModelSerializer):
+    favorite_driver_code = serializers.CharField(
+        source="favorite_driver.code", read_only=True, default=None
+    )
+    favorite_driver_name = serializers.CharField(
+        source="favorite_driver.full_name", read_only=True, default=None
+    )
+    favorite_team_name = serializers.CharField(
+        source="favorite_team.name", read_only=True, default=None
+    )
+    favorite_team_short = serializers.CharField(
+        source="favorite_team.short_name", read_only=True, default=None
+    )
+    favorite_team_color = serializers.CharField(
+        source="favorite_team.color", read_only=True, default=None
+    )
+
+    class Meta:
+        model = PredictorProfile
+        fields = [
+            "id",
+            "display_name",
+            "handle",
+            "bio",
+            "avatar_url",
+            "favorite_team",
+            "favorite_team_name",
+            "favorite_team_short",
+            "favorite_team_color",
+            "favorite_driver",
+            "favorite_driver_code",
+            "favorite_driver_name",
             "weekly_points",
             "yearly_points",
             "total_points",
             "streak",
-            "predictions_count",
         ]
+        read_only_fields = ["id", "handle", "weekly_points", "yearly_points", "total_points", "streak"]
 
 
 class LeaderboardGroupSerializer(serializers.ModelSerializer):

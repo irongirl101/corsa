@@ -87,6 +87,15 @@ class PredictorProfile(models.Model):
     )
     display_name = models.CharField(max_length=80)
     handle = models.SlugField(max_length=50, unique=True)
+    bio = models.TextField(blank=True, default="")
+    avatar_url = models.URLField(blank=True, default="")
+    favorite_team = models.ForeignKey(
+        Constructor,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="fan_profiles",
+    )
     favorite_driver = models.ForeignKey(
         Driver, on_delete=models.SET_NULL, null=True, blank=True
     )

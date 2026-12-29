@@ -11,7 +11,12 @@ FALLBACK_CONSTRUCTORS = [
     {"name": "Red Bull Racing", "short_name": "RBR", "color": "#3671C6", "season_points": 589},
     {"name": "Mercedes", "short_name": "MER", "color": "#27F4D2", "season_points": 468},
     {"name": "Aston Martin", "short_name": "AMR", "color": "#229971", "season_points": 94},
+    {"name": "Alpine", "short_name": "ALP", "color": "#0093CC", "season_points": 65},
     {"name": "Williams", "short_name": "WIL", "color": "#64C4FF", "season_points": 78},
+    {"name": "Racing Bulls", "short_name": "VCARB", "color": "#6692FF", "season_points": 54},
+    {"name": "Haas", "short_name": "HAA", "color": "#E6002B", "season_points": 58},
+    {"name": "Audi", "short_name": "AUD", "color": "#F50537", "season_points": 24},
+    {"name": "Cadillac", "short_name": "CAD", "color": "#D4AF37", "season_points": 12},
 ]
 
 FALLBACK_DRIVERS = [

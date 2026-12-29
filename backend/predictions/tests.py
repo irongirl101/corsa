@@ -5,7 +5,7 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from .models import Driver, RaceWeekend, WeeklyPrediction
+from .models import Constructor, Driver, RaceWeekend, WeeklyPrediction
 from .scoring import (
     calculate_driver_weekend_index,
     compute_dynamic_reward_bands,
@@ -144,3 +144,31 @@ class PredictionsApiTests(TestCase):
             format="json",
         )
         self.assertEqual(res_bad_int.status_code, 400)
+
+    def test_leaderboard_modes_and_profile_update(self):
+        # 11 2026 F1 constructors should be seeded
+        self.assertEqual(Constructor.objects.count(), 11)
+
+        combined = self.client.get(reverse("leaderboard"), {"mode": "combined"})
+        weekly = self.client.get(reverse("leaderboard"), {"mode": "weekly"})
+        self.assertEqual(combined.status_code, 200)
+        self.assertEqual(weekly.status_code, 200)
+        # lando_fan_04 leads combined (535), apex_tactician leads weekly (440)
+        self.assertEqual(combined.data["entries"][0]["handle"], "lando_fan_04")
+        self.assertEqual(weekly.data["entries"][0]["handle"], "apex_tactician")
+
+        cadillac = Constructor.objects.get(name="Cadillac")
+        patch_res = self.client.patch(
+            reverse("profile-detail", args=["lando_fan_04"]),
+            {
+                "display_name": "Lando Cadillac",
+                "bio": "Testing 2026 gold theme",
+                "favorite_team": cadillac.id,
+            },
+            format="json",
+        )
+        self.assertEqual(patch_res.status_code, 200)
+        self.assertEqual(patch_res.data["profile"]["favorite_team_name"], "Cadillac")
+        self.assertEqual(patch_res.data["profile"]["display_name"], "Lando Cadillac")
+        self.assertEqual(patch_res.data["stats"]["global_rank"], 1)
+        self.assertGreaterEqual(len(patch_res.data["leaderboards"]), 1)

@@ -11,5 +11,6 @@ urlpatterns = [
     path("predictions/weekly/", views.weekly_predictions, name="weekly-predictions"),
     path("predictions/yearly/", views.yearly_predictions, name="yearly-predictions"),
     path("leaderboard/", views.leaderboard, name="leaderboard"),
+    path("profile/<str:handle>/", views.profile_detail, name="profile-detail"),
     path("sync/openf1/", views.sync_openf1, name="sync-openf1"),
 ]
