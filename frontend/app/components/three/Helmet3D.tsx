@@ -4,6 +4,8 @@ import { Suspense, useMemo, useRef, useState } from "react";
 import type * as THREE from "three";
 import {
   Box3,
+  BufferGeometry,
+  Float32BufferAttribute,
   Matrix3,
   Matrix4,
   MeshPhysicalMaterial,
@@ -15,6 +17,7 @@ import { useGLTF } from "@react-three/drei";
 import { ClientOnly } from "~/components/ClientOnly";
 import type { HelmetConfig } from "~/lib/api";
 import { useTeamColors } from "~/lib/useTeamColors";
+import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 
 export const HELMET_STICKERS = [
   { id: "bolt", label: "⚡ Bolt", mark: "⚡" },
@@ -69,6 +72,40 @@ function HelmetModel({
   const [previewPlacement, setPreviewPlacement] = useState<StickerPlacement | null>(null);
   const { scene } = useGLTF("/models/helmet.glb");
   const fontSpec = HELMET_FONTS.find((font) => font.id === fontStyle) || HELMET_FONTS[0];
+  const visorGeometry = useMemo(() => {
+    const columns = 48;
+    const rows = 18;
+    const positions: number[] = [];
+    const indices: number[] = [];
+
+    for (let row = 0; row <= rows; row += 1) {
+      const v = row / rows;
+      const taperedWidth = 0.8 + Math.sin(Math.PI * v) * 0.2;
+      for (let column = 0; column <= columns; column += 1) {
+        const u = column / columns;
+        const x = (u - 0.5) * 1.56 * taperedWidth;
+        const y = (v - 0.5) * 0.76;
+        const z = 0.19 * (1 - (2 * u - 1) ** 2);
+        positions.push(x, y, z);
+      }
+    }
+
+    for (let row = 0; row < rows; row += 1) {
+      for (let column = 0; column < columns; column += 1) {
+        const lowerLeft = row * (columns + 1) + column;
+        const lowerRight = lowerLeft + 1;
+        const upperLeft = lowerLeft + columns + 1;
+        const upperRight = upperLeft + 1;
+        indices.push(lowerLeft, lowerRight, upperRight, lowerLeft, upperRight, upperLeft);
+      }
+    }
+
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    return geometry;
+  }, []);
 
   const model = useMemo(() => {
     const clone = scene.clone(true);
@@ -76,6 +113,12 @@ function HelmetModel({
     clone.traverse((object) => {
       if (!(object as THREE.Mesh).isMesh) return;
       const mesh = object as THREE.Mesh;
+      const smoothGeometry = mesh.geometry.clone();
+      for (const attribute of Object.keys(smoothGeometry.attributes)) {
+        if (attribute !== "position") smoothGeometry.deleteAttribute(attribute);
+      }
+      mesh.geometry = mergeVertices(smoothGeometry, 0.00001);
+      mesh.geometry.computeVertexNormals();
       const sources = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       const materials = sources.map((source) => {
         const isAccent = source.name.toLowerCase().includes("redpaint");
@@ -169,14 +212,15 @@ function HelmetModel({
         onPointerMove={updatePreview}
         onPointerDown={placeActiveSticker}
         onPointerOut={() => setPreviewPlacement(null)}
+        onPointerMissed={() => setPreviewPlacement(null)}
       >
         <sphereGeometry args={[1.5, 24, 24]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
       </mesh>
 
       {/* A curved, mirrored lens and rubber seal add the visor absent from the source mesh. */}
-      <mesh position={[0, 0.12, 0.86]} scale={[1.02, 0.43, 0.38]}>
-        <sphereGeometry args={[1, 48, 24, 0.28, 2.58, 1.02, 1.08]} />
+      <mesh position={[0, -0.13, 0.97]} scale={[1.045, 1.08, 1]}>
+        <primitive object={visorGeometry} attach="geometry" />
         <meshPhysicalMaterial
           color="#080b12"
           metalness={0.3}
@@ -185,8 +229,8 @@ function HelmetModel({
           side={2}
         />
       </mesh>
-      <mesh position={[0, 0.12, 0.89]} scale={[1, 0.41, 0.38]}>
-        <sphereGeometry args={[1, 48, 24, 0.3, 2.54, 1.04, 1.04]} />
+      <mesh position={[0, -0.13, 1]} renderOrder={1}>
+        <primitive object={visorGeometry} attach="geometry" />
         <meshPhysicalMaterial
           color={visorColor}
           metalness={0.88}
@@ -195,14 +239,15 @@ function HelmetModel({
           clearcoatRoughness={0.04}
           envMapIntensity={2}
           side={2}
+          depthWrite={false}
         />
       </mesh>
 
-      <mesh position={[-0.86, 0.12, 0.89]} rotation={[0, 0, Math.PI / 2]}>
+      <mesh position={[-0.83, -0.13, 1.05]} rotation={[0, 0, Math.PI / 2]}>
         <cylinderGeometry args={[0.075, 0.075, 0.055, 24]} />
         <meshPhysicalMaterial color="#aeb5bf" metalness={0.9} roughness={0.18} />
       </mesh>
-      <mesh position={[0.86, 0.12, 0.89]} rotation={[0, 0, Math.PI / 2]}>
+      <mesh position={[0.83, -0.13, 1.05]} rotation={[0, 0, Math.PI / 2]}>
         <cylinderGeometry args={[0.075, 0.075, 0.055, 24]} />
         <meshPhysicalMaterial color="#aeb5bf" metalness={0.9} roughness={0.18} />
       </mesh>
@@ -399,6 +444,7 @@ export function Helmet3D({
             </Suspense>
             {interactive && (
               <OrbitControls
+                enabled={!activeStickerId}
                 enableZoom={false}
                 enablePan={false}
                 minPolarAngle={Math.PI / 4}
