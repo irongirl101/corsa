@@ -119,6 +119,8 @@ export interface HelmetConfig {
   driverName?: string;
   driverNumber?: string;
   fontStyle?: "display" | "mono" | "sans" | "serif" | "condensed";
+  driverTextColor?: string;
+  driverTextStyle?: "plain" | "outline" | "badge";
 }
 
 export interface ProfileData {

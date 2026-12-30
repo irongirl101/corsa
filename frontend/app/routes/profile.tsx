@@ -22,6 +22,16 @@ import {
   THEME_STORAGE_KEY,
 } from "~/lib/teamThemes";
 
+const DRIVER_TEXT_COLORS = [
+  "#FFFFFF",
+  "#16171A",
+  "#D2FF00",
+  "#FF8000",
+  "#FF2800",
+  "#4A8BFF",
+  "#27F4D2",
+];
+
 export const meta: MetaFunction = () => [
   { title: "Your Profile // CORSA.F1" },
 ];
@@ -110,7 +120,7 @@ export default function ProfilePage() {
 
   const savedHelmet = profileData?.profile.helmet_config;
   const [helmetConfig, setHelmetConfig] = useState<HelmetConfig>({
-    baseColor: savedHelmet?.baseColor || "#16171a",
+    baseColor: savedHelmet?.baseColor || "#ffffff",
     visorColor: savedHelmet?.visorColor || "#D2FF00",
     highlightColor: savedHelmet?.highlightColor || "#D2FF00",
     stickers: savedHelmet?.stickers || [],
@@ -118,12 +128,14 @@ export default function ProfilePage() {
     driverName: savedHelmet?.driverName || profileData?.profile.handle || handle,
     driverNumber: savedHelmet?.driverNumber || "04",
     fontStyle: savedHelmet?.fontStyle || "display",
+    driverTextColor: savedHelmet?.driverTextColor || "#16171a",
+    driverTextStyle: savedHelmet?.driverTextStyle || "plain",
   });
 
   useEffect(() => {
     const hc = profileData?.profile.helmet_config;
     setHelmetConfig({
-      baseColor: hc?.baseColor || "#16171a",
+      baseColor: hc?.baseColor || "#ffffff",
       visorColor: hc?.visorColor || "#D2FF00",
       highlightColor: hc?.highlightColor || "#D2FF00",
       stickers: hc?.stickers || [],
@@ -131,6 +143,8 @@ export default function ProfilePage() {
       driverName: hc?.driverName || profileData?.profile.handle || handle,
       driverNumber: hc?.driverNumber || "04",
       fontStyle: hc?.fontStyle || "display",
+      driverTextColor: hc?.driverTextColor || "#16171a",
+      driverTextStyle: hc?.driverTextStyle || "plain",
     });
     setActiveStickerId(null);
   }, [profileData, handle]);
@@ -583,14 +597,9 @@ export default function ProfilePage() {
               Choose a sticker below, then click its position on the helmet. Drag the model to inspect
               the other sides before placing.
             </p>
-            <a
-              className="mt-4 font-mono text-[10px] text-canvas-silver underline underline-offset-2 hover:text-white"
-              href="https://poly.pizza/m/uSCGe4LD2v"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Helmet model by CreativeTechLab · CC BY 3.0
-            </a>
+            <p className="mt-4 font-mono text-[10px] text-canvas-silver">
+              F1 helmet model · original shell, interior, and visor
+            </p>
           </div>
         </div>
 
@@ -744,61 +753,125 @@ export default function ProfilePage() {
             )}
           </div>
 
-          {/* 5. USERNAME + NUMBER + PREFERRED FONT */}
-          <div className="grid gap-4 sm:grid-cols-3 border border-white/10 bg-graphite-950 p-4">
-            <label className="block">
-              <span className="font-mono text-xs font-bold uppercase text-canvas-silver">
-                5a. Name on Helmet
-              </span>
-              <input
-                type="text"
-                maxLength={12}
-                value={helmetConfig.driverName || ""}
-                onChange={(e) =>
-                  setHelmetConfig((p) => ({ ...p, driverName: e.target.value }))
-                }
-                placeholder="CORSA"
-                className="mt-1.5 w-full border border-white/20 bg-graphite-900 px-3 py-2 font-mono text-sm uppercase text-canvas-offwhite focus:border-lime-acid focus:outline-none"
-              />
-            </label>
+          {/* 5. REAR NAMEPLATE */}
+          <div className="border border-white/10 bg-graphite-950 p-4">
+            <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+              <div className="font-mono text-xs font-bold uppercase text-canvas-silver">
+                5. Rear Nameplate
+              </div>
+              <p className="font-mono text-[10px] text-canvas-silver">
+                Surface-applied · live preview
+              </p>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+              <label className="block">
+                <span className="font-mono text-xs font-bold uppercase text-canvas-silver">
+                  Name
+                </span>
+                <input
+                  type="text"
+                  maxLength={12}
+                  value={helmetConfig.driverName || ""}
+                  onChange={(e) =>
+                    setHelmetConfig((p) => ({ ...p, driverName: e.target.value }))
+                  }
+                  placeholder="CORSA"
+                  className="mt-1.5 w-full border border-white/20 bg-graphite-900 px-3 py-2 font-mono text-sm uppercase text-canvas-offwhite focus:border-lime-acid focus:outline-none"
+                />
+              </label>
 
-            <label className="block">
-              <span className="font-mono text-xs font-bold uppercase text-canvas-silver">
-                5b. Number
-              </span>
-              <input
-                type="text"
-                maxLength={3}
-                value={helmetConfig.driverNumber || ""}
-                onChange={(e) =>
-                  setHelmetConfig((p) => ({ ...p, driverNumber: e.target.value }))
-                }
-                placeholder="04"
-                className="mt-1.5 w-full border border-white/20 bg-graphite-900 px-3 py-2 font-mono text-sm uppercase text-canvas-offwhite focus:border-lime-acid focus:outline-none"
-              />
-            </label>
+              <label className="block">
+                <span className="font-mono text-xs font-bold uppercase text-canvas-silver">
+                  Number
+                </span>
+                <input
+                  type="text"
+                  maxLength={3}
+                  value={helmetConfig.driverNumber || ""}
+                  onChange={(e) =>
+                    setHelmetConfig((p) => ({ ...p, driverNumber: e.target.value }))
+                  }
+                  placeholder="04"
+                  className="mt-1.5 w-full border border-white/20 bg-graphite-900 px-3 py-2 font-mono text-sm uppercase text-canvas-offwhite focus:border-lime-acid focus:outline-none"
+                />
+              </label>
 
-            <label className="block">
-              <span className="font-mono text-xs font-bold uppercase text-canvas-silver">
-                5c. Preferred Font
-              </span>
-              <select
-                value={helmetConfig.fontStyle || "display"}
-                onChange={(e) =>
-                  setHelmetConfig((p) => ({
-                    ...p,
-                    fontStyle: e.target.value as HelmetConfig["fontStyle"],
-                  }))
-                }
-                className="mt-1.5 w-full border border-white/20 bg-graphite-900 px-3 py-2 text-sm text-canvas-offwhite focus:border-lime-acid focus:outline-none"
-              >
-                {HELMET_FONTS.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+              <label className="block">
+                <span className="font-mono text-xs font-bold uppercase text-canvas-silver">
+                  Font
+                </span>
+                <select
+                  value={helmetConfig.fontStyle || "display"}
+                  onChange={(e) =>
+                    setHelmetConfig((p) => ({
+                      ...p,
+                      fontStyle: e.target.value as HelmetConfig["fontStyle"],
+                    }))
+                  }
+                  className="mt-1.5 w-full border border-white/20 bg-graphite-900 px-3 py-2 text-sm text-canvas-offwhite focus:border-lime-acid focus:outline-none"
+                >
+                  {HELMET_FONTS.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div>
+                <span className="font-mono text-xs font-bold uppercase text-canvas-silver">
+                  Text Color
+                </span>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  {DRIVER_TEXT_COLORS.map((color) => (
+                    <button
+                      key={color}
+                      type="button"
+                      aria-label={`Use text color ${color}`}
+                      aria-pressed={(helmetConfig.driverTextColor || "#16171a") === color}
+                      onClick={() =>
+                        setHelmetConfig((p) => ({ ...p, driverTextColor: color }))
+                      }
+                      className={`h-6 w-6 rounded-full border-2 ${
+                        (helmetConfig.driverTextColor || "#16171a") === color
+                          ? "border-white scale-110"
+                          : "border-white/20"
+                      }`}
+                      style={{ backgroundColor: color }}
+                    />
+                  ))}
+                  <input
+                    type="color"
+                    value={helmetConfig.driverTextColor || "#16171a"}
+                    onChange={(e) =>
+                      setHelmetConfig((p) => ({ ...p, driverTextColor: e.target.value }))
+                    }
+                    className="h-7 w-9 cursor-pointer bg-transparent"
+                    aria-label="Custom rear text color"
+                  />
+                </div>
+              </div>
+
+              <label className="block">
+                <span className="font-mono text-xs font-bold uppercase text-canvas-silver">
+                  Treatment
+                </span>
+                <select
+                  value={helmetConfig.driverTextStyle || "plain"}
+                  onChange={(e) =>
+                    setHelmetConfig((p) => ({
+                      ...p,
+                      driverTextStyle: e.target.value as HelmetConfig["driverTextStyle"],
+                    }))
+                  }
+                  className="mt-1.5 w-full border border-white/20 bg-graphite-900 px-3 py-2 text-sm text-canvas-offwhite focus:border-lime-acid focus:outline-none"
+                >
+                  <option value="plain">Plain</option>
+                  <option value="outline">Accent Outline</option>
+                  <option value="badge">Number Badge</option>
+                </select>
+              </label>
+            </div>
           </div>
 
           <button

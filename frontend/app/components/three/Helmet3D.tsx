@@ -1,23 +1,26 @@
 import { Environment, Lightformer, OrbitControls, Text } from "@react-three/drei";
 import { Canvas, type ThreeEvent } from "@react-three/fiber";
-import { Suspense, useMemo, useRef, useState } from "react";
+import { Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type * as THREE from "three";
 import {
   Box3,
   BufferGeometry,
+  CanvasTexture,
+  DoubleSide,
   Float32BufferAttribute,
   Matrix3,
   Matrix4,
   MeshPhysicalMaterial,
+  MeshStandardMaterial,
   Quaternion,
   Raycaster,
+  SRGBColorSpace,
   Vector3,
 } from "three";
 import { useGLTF } from "@react-three/drei";
 import { ClientOnly } from "~/components/ClientOnly";
 import type { HelmetConfig } from "~/lib/api";
 import { useTeamColors } from "~/lib/useTeamColors";
-import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 
 export const HELMET_STICKERS = [
   { id: "bolt", label: "⚡ Bolt", mark: "⚡" },
@@ -51,8 +54,87 @@ interface HelmetSceneProps {
   driverName: string;
   driverNumber: string;
   fontStyle: NonNullable<HelmetConfig["fontStyle"]>;
+  driverTextColor: string;
+  driverTextStyle: NonNullable<HelmetConfig["driverTextStyle"]>;
   activeStickerId: string | null;
   onStickerPlace?: (id: string, placement: StickerPlacement) => void;
+}
+
+function createBackLabelGeometry(shell: THREE.Mesh, parent: THREE.Group) {
+  const columns = 32;
+  const rows = 16;
+  const width = 0.92;
+  const height = 0.5;
+  const centerY = 0.12;
+  const gridWidth = columns + 1;
+  const points = new Float32Array(gridWidth * (rows + 1) * 3);
+  const uvs = new Float32Array(gridWidth * (rows + 1) * 2);
+  const hitGrid = new Uint8Array(gridWidth * (rows + 1));
+  const indices: number[] = [];
+  const raycaster = new Raycaster();
+
+  parent.updateMatrixWorld(true);
+  shell.updateMatrixWorld(true);
+  const parentInverse = new Matrix4().copy(parent.matrixWorld).invert();
+  const rayDirection = new Vector3(0, 0, -1).transformDirection(parent.matrixWorld);
+
+  for (let row = 0; row <= rows; row += 1) {
+    const v = row / rows;
+    const y = centerY - height / 2 + v * height;
+    for (let column = 0; column <= columns; column += 1) {
+      const u = column / columns;
+      const index = row * gridWidth + column;
+      const origin = new Vector3(-width / 2 + u * width, y, 2.5).applyMatrix4(
+        parent.matrixWorld
+      );
+      raycaster.set(origin, rayDirection);
+      const hit = raycaster.intersectObject(shell, false)[0];
+      uvs[index * 2] = u;
+      uvs[index * 2 + 1] = v;
+      if (!hit?.face) continue;
+
+      const worldNormal = hit.face.normal
+        .clone()
+        .applyMatrix3(new Matrix3().getNormalMatrix(hit.object.matrixWorld))
+        .normalize();
+      const localNormal = worldNormal.clone().transformDirection(parentInverse).normalize();
+      const localPoint = hit.point
+        .clone()
+        .applyMatrix4(parentInverse)
+        .addScaledVector(localNormal, 0.002);
+      points.set([localPoint.x, localPoint.y, localPoint.z], index * 3);
+      hitGrid[index] = 1;
+    }
+  }
+
+  for (let row = 0; row < rows; row += 1) {
+    for (let column = 0; column < columns; column += 1) {
+      const bottomLeft = row * gridWidth + column;
+      const bottomRight = bottomLeft + 1;
+      const topLeft = bottomLeft + gridWidth;
+      const topRight = topLeft + 1;
+      if (
+        !hitGrid[bottomLeft] ||
+        !hitGrid[bottomRight] ||
+        !hitGrid[topLeft] ||
+        !hitGrid[topRight]
+      ) {
+        continue;
+      }
+      indices.push(bottomLeft, bottomRight, topLeft, bottomRight, topRight, topLeft);
+    }
+  }
+
+  if (indices.length === 0) {
+    throw new Error("Could not project the helmet name and number onto the rear shell");
+  }
+
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new Float32BufferAttribute(points, 3));
+  geometry.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeBoundingSphere();
+  return geometry;
 }
 
 function HelmetModel({
@@ -64,73 +146,30 @@ function HelmetModel({
   driverName,
   driverNumber,
   fontStyle,
+  driverTextColor,
+  driverTextStyle,
   activeStickerId,
   onStickerPlace,
 }: HelmetSceneProps) {
   const groupRef = useRef<THREE.Group>(null);
   const raycaster = useMemo(() => new Raycaster(), []);
   const [previewPlacement, setPreviewPlacement] = useState<StickerPlacement | null>(null);
+  const [backLabelGeometry, setBackLabelGeometry] = useState<BufferGeometry | null>(null);
   const { scene } = useGLTF("/models/helmet.glb");
   const fontSpec = HELMET_FONTS.find((font) => font.id === fontStyle) || HELMET_FONTS[0];
-  const visorGeometry = useMemo(() => {
-    const columns = 48;
-    const rows = 18;
-    const positions: number[] = [];
-    const indices: number[] = [];
-
-    for (let row = 0; row <= rows; row += 1) {
-      const v = row / rows;
-      const taperedWidth = 0.8 + Math.sin(Math.PI * v) * 0.2;
-      for (let column = 0; column <= columns; column += 1) {
-        const u = column / columns;
-        const x = (u - 0.5) * 1.56 * taperedWidth;
-        const y = (v - 0.5) * 0.76;
-        const z = 0.19 * (1 - (2 * u - 1) ** 2);
-        positions.push(x, y, z);
-      }
-    }
-
-    for (let row = 0; row < rows; row += 1) {
-      for (let column = 0; column < columns; column += 1) {
-        const lowerLeft = row * (columns + 1) + column;
-        const lowerRight = lowerLeft + 1;
-        const upperLeft = lowerLeft + columns + 1;
-        const upperRight = upperLeft + 1;
-        indices.push(lowerLeft, lowerRight, upperRight, lowerLeft, upperRight, upperLeft);
-      }
-    }
-
-    const geometry = new BufferGeometry();
-    geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
-    geometry.setIndex(indices);
-    geometry.computeVertexNormals();
-    return geometry;
-  }, []);
 
   const model = useMemo(() => {
     const clone = scene.clone(true);
-    clone.rotation.y = -Math.PI / 2;
     clone.traverse((object) => {
       if (!(object as THREE.Mesh).isMesh) return;
       const mesh = object as THREE.Mesh;
-      const smoothGeometry = mesh.geometry.clone();
-      for (const attribute of Object.keys(smoothGeometry.attributes)) {
-        if (attribute !== "position") smoothGeometry.deleteAttribute(attribute);
-      }
-      mesh.geometry = mergeVertices(smoothGeometry, 0.00001);
-      mesh.geometry.computeVertexNormals();
       const sources = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       const materials = sources.map((source) => {
-        const isAccent = source.name.toLowerCase().includes("redpaint");
-        return new MeshPhysicalMaterial({
-          color: isAccent ? highlightColor : baseColor,
-          metalness: isAccent ? 0.38 : 0.28,
-          roughness: isAccent ? 0.2 : 0.24,
-          clearcoat: 1,
-          clearcoatRoughness: 0.12,
-          envMapIntensity: 1.25,
-          flatShading: false,
-        });
+        const material = source.clone();
+        if (!(material instanceof MeshStandardMaterial)) {
+          throw new Error(`Unsupported helmet material: ${source.name}`);
+        }
+        return material;
       });
       mesh.material = Array.isArray(mesh.material) ? materials : materials[0];
       mesh.castShadow = true;
@@ -145,7 +184,70 @@ function HelmetModel({
     clone.scale.setScalar(scale);
     clone.updateMatrixWorld(true);
     return clone;
-  }, [scene, baseColor, highlightColor]);
+  }, [scene]);
+
+  useLayoutEffect(() => {
+    model.traverse((object) => {
+      if (!(object as THREE.Mesh).isMesh) return;
+      const mesh = object as THREE.Mesh;
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const meshName = mesh.name.toLowerCase();
+      const isVisor = meshName.includes("glass");
+      const isAccent = meshName.includes("component");
+      const isInterior = meshName.includes("inside");
+
+      for (const material of materials) {
+        if (!(material instanceof MeshStandardMaterial)) {
+          throw new Error(`Unsupported helmet material: ${material.name}`);
+        }
+        material.color.set(
+          isVisor
+            ? visorColor
+            : isAccent
+            ? highlightColor
+            : isInterior
+            ? "#202329"
+            : baseColor
+        );
+        material.metalness = isVisor
+          ? 0.92
+          : isInterior
+          ? 0.05
+          : Math.max(material.metalness, 0.2);
+        material.roughness = isVisor
+          ? 0.1
+          : isInterior
+          ? Math.max(material.roughness, 0.68)
+          : Math.min(material.roughness, 0.3);
+        material.envMapIntensity = isVisor ? 2 : 1.25;
+        if (material instanceof MeshPhysicalMaterial) {
+          material.clearcoat = isInterior ? 0.05 : 1;
+          material.clearcoatRoughness = isVisor ? 0.04 : isInterior ? 0.3 : 0.12;
+        }
+      }
+    });
+  }, [model, baseColor, highlightColor, visorColor]);
+
+  useLayoutEffect(() => {
+    const parent = groupRef.current;
+    if (!parent) return;
+
+    let shell: THREE.Mesh | undefined;
+    model.traverse((object) => {
+      if (
+        !shell &&
+        (object as THREE.Mesh).isMesh &&
+        object.name.toLowerCase().includes("main")
+      ) {
+        shell = object as THREE.Mesh;
+      }
+    });
+    if (!shell) throw new Error("Helmet rear shell mesh was not found");
+
+    const geometry = createBackLabelGeometry(shell, parent);
+    setBackLabelGeometry(geometry);
+    return () => geometry.dispose();
+  }, [model]);
 
   const findPlacement = (ray: THREE.Ray): StickerPlacement | null => {
     if (!groupRef.current) return null;
@@ -188,6 +290,90 @@ function HelmetModel({
 
   const labelText = (driverName || "CORSA").toUpperCase().slice(0, 12);
   const numberText = (driverNumber || "04").toUpperCase().slice(0, 3);
+  const labelCanvas = useMemo(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1024;
+    canvas.height = 512;
+    return canvas;
+  }, []);
+  const labelTexture = useMemo(() => {
+    const texture = new CanvasTexture(labelCanvas);
+    texture.colorSpace = SRGBColorSpace;
+    return texture;
+  }, [labelCanvas]);
+
+  useLayoutEffect(() => {
+    const context = labelCanvas.getContext("2d");
+    if (!context) throw new Error("Could not create the helmet text canvas");
+
+    context.clearRect(0, 0, labelCanvas.width, labelCanvas.height);
+    const family =
+      fontStyle === "mono"
+        ? "monospace"
+        : fontStyle === "serif"
+        ? "Georgia, serif"
+        : fontStyle === "condensed"
+        ? "Impact, 'Arial Narrow', sans-serif"
+        : fontStyle === "sans"
+        ? "Arial, sans-serif"
+        : "'Arial Black', system-ui, sans-serif";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.lineJoin = "round";
+
+    if (driverTextStyle === "badge") {
+      context.strokeStyle = highlightColor;
+      context.lineWidth = 16;
+      context.strokeRect(320, 45, 384, 220);
+    }
+
+    const drawText = (text: string, y: number, size: number) => {
+      context.font = `${fontSpec.fontWeight} ${size}px ${family}`;
+      context.fillStyle = driverTextColor;
+      const characters = Array.from(text);
+      const widths = characters.map((character) => context.measureText(character).width);
+      const tracking = size * fontSpec.letterSpacing;
+      const textWidth = Math.max(
+        1,
+        widths.reduce((sum, width) => sum + width, 0) + tracking * (characters.length - 1)
+      );
+      const fitScale = Math.min(1, 900 / textWidth);
+      context.save();
+      context.translate(labelCanvas.width / 2, y);
+      context.scale(fitScale, 1);
+      let cursor = -textWidth / 2;
+
+      characters.forEach((character, index) => {
+        const width = widths[index];
+        const characterX = cursor + width / 2;
+        if (driverTextStyle === "outline") {
+          context.strokeStyle = highlightColor;
+          context.lineWidth = Math.max(8, size * 0.08);
+          context.strokeText(character, characterX, 0);
+        }
+        context.fillText(character, characterX, 0);
+        cursor += width + tracking;
+      });
+      context.restore();
+    };
+
+    drawText(numberText, 160, 180);
+    drawText(labelText, 365, 82);
+    labelTexture.needsUpdate = true;
+  }, [
+    driverTextColor,
+    driverTextStyle,
+    fontSpec.fontWeight,
+    fontStyle,
+    highlightColor,
+    labelCanvas,
+    labelTexture,
+    labelText,
+    numberText,
+  ]);
+
+  useLayoutEffect(() => () => labelTexture.dispose(), [labelTexture]);
+
   const displayedStickers = stickers
     .map((id) => ({
       id,
@@ -214,42 +400,8 @@ function HelmetModel({
         onPointerOut={() => setPreviewPlacement(null)}
         onPointerMissed={() => setPreviewPlacement(null)}
       >
-        <sphereGeometry args={[1.5, 24, 24]} />
+        <sphereGeometry args={[1.8, 24, 24]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
-      </mesh>
-
-      {/* A curved, mirrored lens and rubber seal add the visor absent from the source mesh. */}
-      <mesh position={[0, -0.13, 0.97]} scale={[1.045, 1.08, 1]}>
-        <primitive object={visorGeometry} attach="geometry" />
-        <meshPhysicalMaterial
-          color="#080b12"
-          metalness={0.3}
-          roughness={0.3}
-          clearcoat={1}
-          side={2}
-        />
-      </mesh>
-      <mesh position={[0, -0.13, 1]} renderOrder={1}>
-        <primitive object={visorGeometry} attach="geometry" />
-        <meshPhysicalMaterial
-          color={visorColor}
-          metalness={0.88}
-          roughness={0.13}
-          clearcoat={1}
-          clearcoatRoughness={0.04}
-          envMapIntensity={2}
-          side={2}
-          depthWrite={false}
-        />
-      </mesh>
-
-      <mesh position={[-0.83, -0.13, 1.05]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[0.075, 0.075, 0.055, 24]} />
-        <meshPhysicalMaterial color="#aeb5bf" metalness={0.9} roughness={0.18} />
-      </mesh>
-      <mesh position={[0.83, -0.13, 1.05]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[0.075, 0.075, 0.055, 24]} />
-        <meshPhysicalMaterial color="#aeb5bf" metalness={0.9} roughness={0.18} />
       </mesh>
 
       {displayedStickers.map(({ id, placement, mark }) => (
@@ -264,55 +416,20 @@ function HelmetModel({
         />
       )}
 
-      <group position={[1.04, 0.12, 0.02]} rotation={[0, Math.PI / 2, 0]}>
-        <Text
-          position={[0, 0.1, 0]}
-          fontSize={0.22}
-          color={highlightColor}
-          fontWeight={fontSpec.fontWeight}
-          letterSpacing={fontSpec.letterSpacing}
-          anchorX="center"
-          anchorY="middle"
-        >
-          {numberText}
-        </Text>
-        <Text
-          position={[0, -0.13, 0]}
-          fontSize={0.1}
-          color="#ffffff"
-          fontWeight={fontSpec.fontWeight}
-          letterSpacing={fontSpec.letterSpacing}
-          anchorX="center"
-          anchorY="middle"
-        >
-          {labelText}
-        </Text>
-      </group>
-
-      <group position={[-1.04, 0.12, 0.02]} rotation={[0, -Math.PI / 2, 0]}>
-        <Text
-          position={[0, 0.1, 0]}
-          fontSize={0.22}
-          color={highlightColor}
-          fontWeight={fontSpec.fontWeight}
-          letterSpacing={fontSpec.letterSpacing}
-          anchorX="center"
-          anchorY="middle"
-        >
-          {numberText}
-        </Text>
-        <Text
-          position={[0, -0.13, 0]}
-          fontSize={0.1}
-          color="#ffffff"
-          fontWeight={fontSpec.fontWeight}
-          letterSpacing={fontSpec.letterSpacing}
-          anchorX="center"
-          anchorY="middle"
-        >
-          {labelText}
-        </Text>
-      </group>
+      {backLabelGeometry && (
+        <mesh geometry={backLabelGeometry} renderOrder={2}>
+          <meshBasicMaterial
+            map={labelTexture}
+            transparent
+            alphaTest={0.02}
+            depthWrite={false}
+            polygonOffset
+            polygonOffsetFactor={-1}
+            side={DoubleSide}
+            toneMapped={false}
+          />
+        </mesh>
+      )}
     </group>
   );
 }
@@ -381,13 +498,15 @@ export function Helmet3D({
 }: Helmet3DProps) {
   const { accent } = useTeamColors(overrideAccent);
 
-  const baseColor = config?.baseColor || "#16171a";
+  const baseColor = config?.baseColor || "#ffffff";
   const visorColor = config?.visorColor || accent;
   const highlightColor = config?.highlightColor || accent;
   const stickers = config?.stickers || [];
   const driverName = config?.driverName || "CORSA";
   const driverNumber = config?.driverNumber || "04";
   const fontStyle = config?.fontStyle || "display";
+  const driverTextColor = config?.driverTextColor || "#16171a";
+  const driverTextStyle = config?.driverTextStyle || "plain";
 
   return (
     <div className={className} style={{ cursor: activeStickerId ? "crosshair" : undefined }}>
@@ -433,6 +552,8 @@ export function Helmet3D({
                 baseColor={baseColor}
                 visorColor={visorColor}
                 highlightColor={highlightColor}
+                driverTextColor={driverTextColor}
+                driverTextStyle={driverTextStyle}
                 stickers={stickers}
                 stickerPositions={config?.stickerPositions}
                 driverName={driverName}

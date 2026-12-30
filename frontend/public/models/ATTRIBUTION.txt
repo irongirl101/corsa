@@ -1,7 +1,6 @@
 Helmet
-Creator: CreativeTechLab
-Source: https://poly.pizza/m/uSCGe4LD2v
-License: Creative Commons Attribution 3.0 (CC BY 3.0)
-License URL: https://creativecommons.org/licenses/by/3.0/
+Source: User-provided Blender project (helmet.blend).
+The user confirmed permission to include and host this model in the Corsa app.
 
-The helmet mesh is used as the base model. Its materials are customized at runtime.
+The Blender scene was exported as a GLB with its original shell, interior, and visor meshes.
+The export contains no image textures; editable solid materials are applied by the app.
