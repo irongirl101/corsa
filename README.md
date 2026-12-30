@@ -107,6 +107,14 @@ docker compose up --build
 
 ---
 
+## CI/CD
+
+GitHub Actions runs `.github/workflows/ci.yml` for pull requests targeting `main`, pushes to `main`, and manual runs. It checks Django configuration and migrations, runs backend tests, type-checks and builds the frontend, then builds both Docker images after the checks pass. The workflow uses read-only repository permissions and does not require provider credentials.
+
+The workflow currently validates delivery artifacts but does not publish images or deploy them. Configure a deployment destination and its GitHub Actions secrets before enabling automated deployment.
+
+---
+
 ## Key API Endpoints
 
 | Method | Endpoint | Description |
