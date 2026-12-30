@@ -14,6 +14,7 @@ import {
   type HelmetConfig,
   type ProfileData,
 } from "~/lib/api";
+import { requireIdentity } from "~/lib/auth.server";
 import {
   applyTeamThemeToRoot,
   DEFAULT_TEAM_THEME,
@@ -38,7 +39,8 @@ export const meta: MetaFunction = () => [
 
 export async function loader({ request }: LoaderFunctionArgs) {
   const url = new URL(request.url);
-  const handle = url.searchParams.get("handle") || "lando_fan_04";
+  const identity = await requireIdentity(request);
+  const handle = url.searchParams.get("handle") || identity.handle;
   try {
     const [profileData, constructors, drivers] = await Promise.all([
       fetchJson<ProfileData>(`/api/profile/${encodeURIComponent(handle)}/`),
@@ -82,7 +84,7 @@ export async function action({ request }: ActionFunctionArgs) {
     const updated = await fetchJson<ProfileData>(`/api/profile/${encodeURIComponent(handle)}/`, {
       method: "PATCH",
       body: JSON.stringify(payload),
-    });
+    }, request);
     return json({
       ok: true,
       message:
@@ -243,22 +245,32 @@ export default function ProfilePage() {
           </h1>
         </div>
 
-        <Form method="get" className="flex items-center gap-2">
-          <input
-            type="text"
-            name="handle"
-            value={activeHandle}
-            onChange={(e) => setActiveHandle(e.target.value)}
-            placeholder="predictor handle"
-            className="border border-white/20 bg-graphite-900 px-3 py-2 font-mono text-xs text-canvas-offwhite focus:border-lime-acid focus:outline-none"
-          />
-          <button
-            type="submit"
-            className="bg-lime-acid px-4 py-2 font-mono text-xs font-bold uppercase text-on-accent"
-          >
-            Load
-          </button>
-        </Form>
+        <div className="flex flex-wrap items-center gap-2">
+          <Form method="get" className="flex items-center gap-2">
+            <input
+              type="text"
+              name="handle"
+              value={activeHandle}
+              onChange={(e) => setActiveHandle(e.target.value)}
+              placeholder="predictor handle"
+              className="border border-white/20 bg-graphite-900 px-3 py-2 font-mono text-xs text-canvas-offwhite focus:border-lime-acid focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="bg-lime-acid px-4 py-2 font-mono text-xs font-bold uppercase text-on-accent"
+            >
+              Load
+            </button>
+          </Form>
+          <Form method="post" action="/logout">
+            <button
+              type="submit"
+              className="border border-white/20 px-4 py-2 font-mono text-xs font-bold uppercase text-canvas-silver hover:border-white/50 hover:text-white"
+            >
+              Sign Out
+            </button>
+          </Form>
+        </div>
       </div>
 
       {error && (

@@ -1,4 +1,5 @@
 from datetime import timedelta
+from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
@@ -12,6 +13,8 @@ from .scoring import (
     evaluate_potential_points,
     score_prediction_against_result,
 )
+
+User = get_user_model()
 
 
 class ScoringEngineTests(TestCase):
@@ -51,19 +54,37 @@ class PredictionsApiTests(TestCase):
         self.weekend = RaceWeekend.objects.first()
         self.driver = Driver.objects.get(code="NOR")
 
-    def test_weekly_prediction_enforces_slot_topics(self):
+    def authenticate(self, username):
+        user = User.objects.create_user(username=username)
+        self.client.force_authenticate(user=user)
+        return user
+
+    def test_prediction_writes_require_authentication_and_use_authenticated_identity(self):
         # Out-of-pocket slot cannot use RACE topic POSITION
+        payload = {
+            "handle": "spoofed_handle",
+            "weekend": self.weekend.id,
+            "slot_type": WeeklyPrediction.SlotType.OUT_OF_POCKET,
+            "topic": WeeklyPrediction.Topic.POSITION,
+            "driver": self.driver.id,
+            "predicted_position": 1,
+            "stake_level": 2,
+        }
+        anonymous_res = self.client.post(
+            reverse("weekly-predictions"),
+            payload,
+            format="json",
+        )
+        anonymous_yearly_res = self.client.post(
+            reverse("yearly-predictions"), {}, format="json"
+        )
+        self.assertEqual(anonymous_res.status_code, 403)
+        self.assertEqual(anonymous_yearly_res.status_code, 403)
+
+        user = self.authenticate("test_racer")
         res = self.client.post(
             reverse("weekly-predictions"),
-            {
-                "handle": "test_racer",
-                "weekend": self.weekend.id,
-                "slot_type": WeeklyPrediction.SlotType.OUT_OF_POCKET,
-                "topic": WeeklyPrediction.Topic.POSITION,
-                "driver": self.driver.id,
-                "predicted_position": 1,
-                "stake_level": 2,
-            },
+            payload,
             format="json",
         )
         self.assertEqual(res.status_code, 400)
@@ -72,7 +93,7 @@ class PredictionsApiTests(TestCase):
         res_ok = self.client.post(
             reverse("weekly-predictions"),
             {
-                "handle": "test_racer",
+                "handle": "spoofed_handle",
                 "weekend": self.weekend.id,
                 "slot_type": WeeklyPrediction.SlotType.OUT_OF_POCKET,
                 "topic": WeeklyPrediction.Topic.LIFESTYLE,
@@ -83,12 +104,22 @@ class PredictionsApiTests(TestCase):
         )
         self.assertEqual(res_ok.status_code, 201)
         self.assertGreater(res_ok.data["potential_points"], 0)
+        prediction = WeeklyPrediction.objects.get(weekend=self.weekend, predictor__user=user)
+        self.assertEqual(prediction.predictor.user, user)
 
     def test_leaderboard_search_and_scoring(self):
         res = self.client.get(reverse("leaderboard"), {"q": "lando"})
         self.assertEqual(res.status_code, 200)
         self.assertGreaterEqual(len(res.data["entries"]), 1)
 
+        anonymous_score_res = self.client.post(
+            reverse("weekend-score", args=[self.weekend.id]),
+            {"results": {"NOR": 1, "LEC": 3, "VER": 2}},
+            format="json",
+        )
+        self.assertEqual(anonymous_score_res.status_code, 403)
+        admin = User.objects.create_superuser(username="scoring_admin", password="test")
+        self.client.force_authenticate(user=admin)
         score_res = self.client.post(
             reverse("weekend-score", args=[self.weekend.id]),
             {"results": {"NOR": 1, "LEC": 3, "VER": 2}},
@@ -99,6 +130,7 @@ class PredictionsApiTests(TestCase):
         self.assertEqual(self.weekend.status, RaceWeekend.Status.SCORED)
 
     def test_invalid_inputs_return_400_and_preserve_existing(self):
+        user = self.authenticate("safe_racer")
         # Create a valid RACE_1 pick
         res1 = self.client.post(
             reverse("weekly-predictions"),
@@ -114,6 +146,8 @@ class PredictionsApiTests(TestCase):
             format="json",
         )
         self.assertEqual(res1.status_code, 201)
+        prediction = WeeklyPrediction.objects.get(weekend=self.weekend, predictor__user=user)
+        self.assertEqual(prediction.predictor.user, user)
 
         # Attempt invalid topic on same slot: should return 400 and keep existing pick
         res_bad = self.client.post(
@@ -130,7 +164,7 @@ class PredictionsApiTests(TestCase):
         self.assertEqual(res_bad.status_code, 400)
         self.assertEqual(
             WeeklyPrediction.objects.filter(
-                predictor__handle="safe_racer",
+                predictor__user=user,
                 weekend=self.weekend,
                 slot_type=WeeklyPrediction.SlotType.RACE_1,
             ).count(),
@@ -158,6 +192,16 @@ class PredictionsApiTests(TestCase):
         self.assertEqual(weekly.data["entries"][0]["handle"], "apex_tactician")
 
         cadillac = Constructor.objects.get(name="Cadillac")
+        self.authenticate("another_racer")
+        forbidden_res = self.client.patch(
+            reverse("profile-detail", args=["lando_fan_04"]),
+            {"display_name": "Not Lando"},
+            format="json",
+        )
+        self.assertEqual(forbidden_res.status_code, 403)
+
+        owner = User.objects.get(username="lando_fan_04")
+        self.client.force_authenticate(user=owner)
         patch_res = self.client.patch(
             reverse("profile-detail", args=["lando_fan_04"]),
             {

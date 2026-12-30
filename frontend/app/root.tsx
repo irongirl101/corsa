@@ -1,4 +1,5 @@
-import type { LinksFunction } from "@remix-run/node";
+import type { LinksFunction, LoaderFunctionArgs } from "@remix-run/node";
+import { json, redirect } from "@remix-run/node";
 import {
   Link,
   Links,
@@ -9,6 +10,7 @@ import {
   ScrollRestoration,
 } from "@remix-run/react";
 import { useEffect, useState } from "react";
+import { fetchJson, type AuthStatus } from "~/lib/api";
 import {
   applyTeamThemeToRoot,
   DEFAULT_TEAM_THEME,
@@ -27,10 +29,34 @@ export const links: LinksFunction = () => [
   },
 ];
 
+export async function loader({ request }: LoaderFunctionArgs) {
+  const url = new URL(request.url);
+  const auth = await fetchJson<AuthStatus>("/api/auth/me/", undefined, request);
+  const requestedNext = url.searchParams.get("next");
+  const destination = new URL(requestedNext || "/", url.origin);
+  const safeNext =
+    destination.origin === url.origin
+      ? `${destination.pathname}${destination.search}${destination.hash}`
+      : "/";
+
+  if (url.pathname === "/login") {
+    if (auth.authenticated) throw redirect(safeNext);
+    return json({ auth });
+  }
+
+  if (!auth.authenticated) {
+    throw redirect(`/login?next=${encodeURIComponent(url.pathname + url.search)}`);
+  }
+  return json({ auth });
+}
+
 export function Layout({ children }: { children: React.ReactNode }) {
   const [activeTheme, setActiveTheme] = useState<TeamTheme>(DEFAULT_TEAM_THEME);
 
   useEffect(() => {
+    void fetchJson<{ csrfToken: string }>("/api/auth/csrf/").catch((error: unknown) => {
+      console.error("Could not initialize the API CSRF token.", error);
+    });
     const syncTheme = () => {
       const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
       const theme = resolveTeamTheme(saved);

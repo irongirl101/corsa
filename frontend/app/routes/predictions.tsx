@@ -10,6 +10,7 @@ import {
   type RaceWeekend,
   type WeeklyPrediction,
 } from "~/lib/api";
+import { requireIdentity } from "~/lib/auth.server";
 
 export const meta: MetaFunction = () => [
   { title: "Predictions // CORSA.F1" },
@@ -28,8 +29,8 @@ export interface YearlyPrediction {
 }
 
 export async function loader({ request }: LoaderFunctionArgs) {
-  const url = new URL(request.url);
-  const handle = url.searchParams.get("handle") || "lando_fan_04";
+  const identity = await requireIdentity(request);
+  const handle = identity.handle;
   try {
     const [weekends, drivers, constructors, weeklyPicks, yearlyPicks] = await Promise.all([
       fetchJson<RaceWeekend[]>("/api/weekends/"),
@@ -90,7 +91,7 @@ export async function action({ request }: ActionFunctionArgs) {
           wcc_constructor: Number(form.get("wcc_constructor")),
           bold_call: form.get("bold_call"),
         }),
-      });
+      }, request);
       return json({ ok: true, message: "Yearly championship pick sealed in the vault." });
     }
 
@@ -112,7 +113,7 @@ export async function action({ request }: ActionFunctionArgs) {
         quali_position: form.get("quali_position") ? Number(form.get("quali_position")) : null,
         grid_penalty_places: Number(form.get("grid_penalty_places") || 0),
       }),
-    });
+    }, request);
     return json({ ok: true, message: "Weekly prediction locked in with dynamic telemetry." });
   } catch (err) {
     return json({ ok: false, message: parseApiError(err) }, { status: 400 });

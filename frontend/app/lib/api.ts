@@ -123,6 +123,22 @@ export interface HelmetConfig {
   driverTextStyle?: "plain" | "outline" | "badge";
 }
 
+export interface AuthStatus {
+  authenticated: boolean;
+  user?: {
+    id: number;
+    email: string;
+    display_name: string;
+    handle: string;
+    avatar_url: string;
+  };
+}
+
+export interface OAuthProviders {
+  google: boolean;
+  discord: boolean;
+}
+
 export interface ProfileData {
   profile: {
     id: number;
@@ -158,13 +174,33 @@ export interface ProfileData {
   recent_predictions: WeeklyPrediction[];
 }
 
-export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
+export async function fetchJson<T>(
+  path: string,
+  init?: RequestInit,
+  request?: Request
+): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+
+  const incomingCookie = typeof window === "undefined" ? request?.headers.get("cookie") || "" : "";
+  if (incomingCookie && !headers.has("Cookie")) headers.set("Cookie", incomingCookie);
+
+  const cookieHeader =
+    typeof window === "undefined" ? incomingCookie : document.cookie;
+  const csrfToken = cookieHeader
+    .split(";")
+    .map((cookie) => cookie.trim())
+    .find((cookie) => cookie.startsWith("csrftoken="))
+    ?.slice("csrftoken=".length);
+  const method = (init?.method || "GET").toUpperCase();
+  if (csrfToken && !["GET", "HEAD", "OPTIONS", "TRACE"].includes(method)) {
+    headers.set("X-CSRFToken", csrfToken);
+  }
+
   const res = await fetch(`${getApiBaseUrl()}${path}`, {
     ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers || {}),
-    },
+    credentials: "include",
+    headers,
   });
   if (!res.ok) {
     const errText = await res.text();

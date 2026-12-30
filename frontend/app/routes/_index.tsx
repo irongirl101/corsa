@@ -12,6 +12,7 @@ import {
   type RaceWeekend,
   type WeeklyPrediction,
 } from "~/lib/api";
+import { requireIdentity } from "~/lib/auth.server";
 
 export const meta: MetaFunction = () => [
   { title: "CORSA // F1 Community Prediction Space" },
@@ -19,8 +20,8 @@ export const meta: MetaFunction = () => [
 ];
 
 export async function loader({ request }: LoaderFunctionArgs) {
-  const url = new URL(request.url);
-  const handle = url.searchParams.get("handle") || "lando_fan_04";
+  const identity = await requireIdentity(request);
+  const handle = identity.handle;
   try {
     const [weekends, lbCombined, lbWeekly, myPredictions, profileRes] = await Promise.all([
       fetchJson<RaceWeekend[]>("/api/weekends/"),

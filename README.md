@@ -19,6 +19,7 @@ Inspired by the high-octane editorial aesthetic of [landonorris.com](https://lan
 ## Current Status (Core MVP)
 
 ### Implemented
+- **Verified sign-in:** Google and Discord OAuth identities, session-backed site access, and per-account predictor profiles.
 - **Weekly Predictions (3-Slot Cap):** Enforces up to **2 race-related** picks (`POSITION`, `QUALI_POSITION`, `CRASHES`, `DOTD`, `DNF_DNS`) and **1 out-of-pocket** wildcard (`TECHNICAL`, `LIFESTYLE`, `RANDOM_DROP`) per race weekend, with `1x` / `1.5x` / `2.25x` stake multipliers.
 - **Yearly Championship Vault:** Season-long WDC & WCC predictions hidden from other predictors until season end.
 - **Python Analysis & Dynamic Scoring Engine:**
@@ -106,6 +107,26 @@ docker compose up --build
    Open **`http://localhost:5173`**.
 
 ---
+
+   ## OAuth Setup
+
+   Register OAuth applications with Google and Discord, then add their credentials to the ignored local `.env` file:
+
+   ```dotenv
+   GOOGLE_OAUTH_CLIENT_ID=...
+   GOOGLE_OAUTH_CLIENT_SECRET=...
+   DISCORD_OAUTH_CLIENT_ID=...
+   DISCORD_OAUTH_CLIENT_SECRET=...
+   ```
+
+   Register these callback URLs with each provider:
+
+   - Google: `http://localhost:8000/accounts/google/login/callback/`
+   - Discord: `http://localhost:8000/accounts/discord/login/callback/`
+
+   If you use `127.0.0.1` instead of `localhost`, use that same host for the frontend, API, and provider callback URLs. The browser session cookie is host-scoped. OAuth secrets belong only in `.env`, never in source control.
+
+   ---
 
 ## Key API Endpoints
 

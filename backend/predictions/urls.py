@@ -2,6 +2,10 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
+    path("auth/csrf/", views.csrf_token, name="auth-csrf"),
+    path("auth/me/", views.auth_status, name="auth-status"),
+    path("auth/logout/", views.auth_logout, name="auth-logout"),
+    path("auth/providers/", views.oauth_providers, name="oauth-providers"),
     path("health/", views.health_check, name="health-check"),
     path("weekends/", views.list_weekends, name="weekend-list"),
     path("weekends/<int:weekend_id>/score/", views.score_weekend, name="weekend-score"),

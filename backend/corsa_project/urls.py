@@ -25,5 +25,6 @@ def api_root(request):
 urlpatterns = [
     path("", api_root, name="api-root"),
     path("admin/", admin.site.urls),
+    path("accounts/", include("allauth.urls")),
     path("api/", include("predictions.urls")),
 ]

@@ -1,9 +1,15 @@
-from django.contrib.auth import get_user_model
+from django.conf import settings
+from django.contrib.auth import get_user_model, logout
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import connection, transaction
 from django.db.models import Count, Q
+from django.middleware.csrf import get_token
+from django.utils.text import slugify
+from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import status
 from rest_framework.decorators import api_view
+from rest_framework.decorators import permission_classes
+from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated, IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
 
 from .models import (
@@ -36,21 +42,82 @@ from .serializers import (
 User = get_user_model()
 
 
-def _get_or_create_predictor(handle: str, display_name: str | None = None) -> PredictorProfile:
-    clean_handle = handle.strip().lower() or "guest_racer"
-    profile = PredictorProfile.objects.filter(handle=clean_handle).first()
+def _get_or_create_predictor_for_user(user) -> PredictorProfile:
+    profile = PredictorProfile.objects.filter(user=user).first()
     if profile:
         return profile
-    user, _ = User.objects.get_or_create(username=clean_handle)
-    profile = PredictorProfile.objects.create(
+
+    base_handle = slugify(user.get_username())[:50].strip("-") or f"racer-{user.pk}"
+    handle = base_handle
+    suffix = 2
+    while PredictorProfile.objects.filter(handle=handle).exists():
+        suffix_text = f"-{suffix}"
+        handle = f"{base_handle[:50 - len(suffix_text)]}{suffix_text}"
+        suffix += 1
+
+    profile, created = PredictorProfile.objects.get_or_create(
         user=user,
-        handle=clean_handle,
-        display_name=display_name or clean_handle.replace("_", " ").title(),
+        defaults={
+            "handle": handle,
+            "display_name": user.get_full_name().strip()
+            or user.get_username().replace("_", " ").title(),
+        },
     )
-    global_board = LeaderboardGroup.objects.filter(is_global=True).first()
-    if global_board:
-        global_board.members.add(profile)
+    if created:
+        global_board = LeaderboardGroup.objects.filter(is_global=True).first()
+        if global_board:
+            global_board.members.add(profile)
     return profile
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+@ensure_csrf_cookie
+def csrf_token(request):
+    return Response({"csrfToken": get_token(request)})
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def auth_status(request):
+    if not request.user.is_authenticated:
+        return Response({"authenticated": False})
+
+    profile = _get_or_create_predictor_for_user(request.user)
+    return Response(
+        {
+            "authenticated": True,
+            "user": {
+                "id": request.user.pk,
+                "email": request.user.email,
+                "display_name": profile.display_name,
+                "handle": profile.handle,
+                "avatar_url": profile.avatar_url,
+            },
+        }
+    )
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def oauth_providers(request):
+    providers = settings.SOCIALACCOUNT_PROVIDERS
+    return Response(
+        {
+            provider: bool(
+                providers[provider]["APP"]["client_id"]
+                and providers[provider]["APP"]["secret"]
+            )
+            for provider in ("google", "discord")
+        }
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def auth_logout(request):
+    logout(request)
+    return Response({"authenticated": False})
 
 
 @api_view(["GET"])
@@ -146,6 +213,7 @@ def preview_score(request):
 
 
 @api_view(["GET", "POST"])
+@permission_classes([IsAuthenticatedOrReadOnly])
 def weekly_predictions(request):
     if request.method == "GET":
         qs = WeeklyPrediction.objects.select_related(
@@ -158,9 +226,6 @@ def weekly_predictions(request):
         if weekend_id:
             qs = qs.filter(weekend_id=weekend_id)
         return Response(WeeklyPredictionSerializer(qs, many=True).data)
-
-    handle = request.data.get("handle", "lando_fan_04")
-    display_name = request.data.get("display_name")
 
     weekend_id = request.data.get("weekend")
     weekend = RaceWeekend.objects.select_related("track").filter(id=weekend_id).first()
@@ -222,7 +287,7 @@ def weekly_predictions(request):
         is_out_of_pocket=(slot_type == WeeklyPrediction.SlotType.OUT_OF_POCKET),
     )
 
-    predictor = _get_or_create_predictor(handle, display_name)
+    predictor = _get_or_create_predictor_for_user(request.user)
     candidate = WeeklyPrediction(
         predictor=predictor,
         weekend=weekend,
@@ -259,6 +324,7 @@ def weekly_predictions(request):
 
 
 @api_view(["GET", "POST"])
+@permission_classes([IsAuthenticatedOrReadOnly])
 def yearly_predictions(request):
     viewer_handle = request.query_params.get("handle", "").strip().lower()
     if request.method == "GET":
@@ -272,7 +338,6 @@ def yearly_predictions(request):
         )
         return Response(serializer.data)
 
-    handle = request.data.get("handle", "lando_fan_04")
     try:
         season = _parse_optional_int(request.data.get("season", 2026), "season", 2020, 2100) or 2026
         wdc_driver_id = _parse_optional_int(request.data.get("wdc_driver"), "wdc_driver", 1)
@@ -292,7 +357,7 @@ def yearly_predictions(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    predictor = _get_or_create_predictor(handle)
+    predictor = _get_or_create_predictor_for_user(request.user)
     yp, _ = YearlyPrediction.objects.update_or_create(
         predictor=predictor,
         season=season,
@@ -308,6 +373,7 @@ def yearly_predictions(request):
 
 
 @api_view(["POST"])
+@permission_classes([IsAdminUser])
 @transaction.atomic
 def score_weekend(request, weekend_id: int):
     """Score all weekly predictions for a race weekend given driver_code -> position map."""
@@ -391,11 +457,19 @@ def leaderboard(request):
 
 
 @api_view(["GET", "PATCH"])
+@permission_classes([IsAuthenticatedOrReadOnly])
 def profile_detail(request, handle: str):
     clean_handle = handle.strip().lower()
-    profile = _get_or_create_predictor(clean_handle)
+    profile = PredictorProfile.objects.filter(handle=clean_handle).first()
+    if not profile:
+        return Response({"detail": "Profile not found."}, status=status.HTTP_404_NOT_FOUND)
 
     if request.method == "PATCH":
+        if profile.user_id != request.user.id:
+            return Response(
+                {"detail": "You can only update your own profile."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         display_name = request.data.get("display_name")
         bio = request.data.get("bio")
         avatar_url = request.data.get("avatar_url")
@@ -505,6 +579,7 @@ def profile_detail(request, handle: str):
 
 
 @api_view(["POST"])
+@permission_classes([IsAdminUser])
 def sync_openf1(request):
     data, source = fetch_openf1_drivers()
     return Response({"source": source, "drivers_count": len(data)})
