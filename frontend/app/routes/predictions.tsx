@@ -2,6 +2,7 @@ import type { ActionFunctionArgs, LoaderFunctionArgs, MetaFunction } from "@remi
 import { json } from "@remix-run/node";
 import { Form, useActionData, useLoaderData, useNavigation } from "@remix-run/react";
 import { useEffect, useState } from "react";
+import { Circuit3D } from "~/components/three/Circuit3D";
 import {
   fetchJson,
   type Constructor,
@@ -401,7 +402,7 @@ export default function PredictionsPage() {
                     onClick={() => setStakeLevel(s.level)}
                     className={`border py-2.5 font-mono text-xs font-bold uppercase transition-colors ${
                       stakeLevel === s.level
-                        ? "border-lime-acid bg-lime-acid text-graphite-950"
+                        ? "border-lime-acid bg-lime-acid text-on-accent"
                         : "border-white/20 bg-graphite-950 text-canvas-silver hover:border-white/40"
                     }`}
                   >
@@ -415,7 +416,7 @@ export default function PredictionsPage() {
             <button
               type="submit"
               disabled={navigation.state === "submitting"}
-              className="w-full bg-lime-acid py-4 font-mono text-sm font-bold uppercase tracking-wider text-graphite-950 transition-transform hover:-translate-y-0.5 disabled:opacity-50"
+              className="w-full bg-lime-acid py-4 font-mono text-sm font-bold uppercase tracking-wider text-on-accent transition-transform hover:-translate-y-0.5 disabled:opacity-50"
             >
               {navigation.state === "submitting" ? "LOCKING IN..." : "LOCK WEEKLY PREDICTION →"}
             </button>
@@ -423,6 +424,18 @@ export default function PredictionsPage() {
         </div>
 
         <div className="space-y-6">
+          {(() => {
+            const currentWeekend = weekends.find((w) => w.id === selectedWeekend) || weekends[0];
+            return currentWeekend ? (
+              <div className="border border-white/10 bg-graphite-900 p-5">
+                <div className="font-mono text-xs uppercase tracking-widest text-lime-acid">
+                  3D TRACK // {currentWeekend.track.short_name}
+                </div>
+                <Circuit3D trackName={currentWeekend.track.short_name} className="h-44 w-full" />
+              </div>
+            ) : null;
+          })()}
+
           <div className="border border-lime-acid/40 bg-graphite-900 p-6">
             <div className="font-mono text-xs uppercase tracking-widest text-lime-acid">
               ANALYSIS ENGINE // LIVE PREVIEW

@@ -27,6 +27,7 @@ from .serializers import (
     DriverSerializer,
     LeaderboardEntrySerializer,
     LeaderboardGroupSerializer,
+    PredictorProfileSerializer,
     RaceWeekendSerializer,
     WeeklyPredictionSerializer,
     YearlyPredictionSerializer,
@@ -354,10 +355,13 @@ def score_weekend(request, weekend_id: int):
 def leaderboard(request):
     query = request.query_params.get("q", "").strip()
     group_slug = request.query_params.get("group", "").strip()
+    mode = request.query_params.get("mode", "combined").strip().lower()
+    if mode not in ("combined", "weekly"):
+        mode = "combined"
 
-    profiles = PredictorProfile.objects.select_related("favorite_driver").annotate(
-        predictions_count=Count("weekly_predictions")
-    )
+    profiles = PredictorProfile.objects.select_related(
+        "favorite_driver", "favorite_team"
+    ).annotate(predictions_count=Count("weekly_predictions"))
     if group_slug:
         profiles = profiles.filter(leaderboards__slug=group_slug)
     if query:
@@ -365,17 +369,137 @@ def leaderboard(request):
             Q(handle__icontains=query) | Q(display_name__icontains=query)
         )
 
-    profiles = profiles.order_by("-total_points", "-weekly_points", "handle")
+    if mode == "weekly":
+        profiles = profiles.order_by("-weekly_points", "-total_points", "handle")
+    else:
+        profiles = profiles.order_by("-total_points", "-weekly_points", "handle")
+
     ranked = []
     for idx, prof in enumerate(profiles, start=1):
         prof.rank = idx
+        prof.display_points = prof.weekly_points if mode == "weekly" else prof.total_points
         ranked.append(prof)
 
     groups = LeaderboardGroup.objects.all()
     return Response(
         {
+            "mode": mode,
             "entries": LeaderboardEntrySerializer(ranked, many=True).data,
             "groups": LeaderboardGroupSerializer(groups, many=True).data,
+        }
+    )
+
+
+@api_view(["GET", "PATCH"])
+def profile_detail(request, handle: str):
+    clean_handle = handle.strip().lower()
+    profile = _get_or_create_predictor(clean_handle)
+
+    if request.method == "PATCH":
+        display_name = request.data.get("display_name")
+        bio = request.data.get("bio")
+        avatar_url = request.data.get("avatar_url")
+        favorite_team_id = request.data.get("favorite_team")
+        favorite_driver_id = request.data.get("favorite_driver")
+
+        if display_name is not None:
+            cleaned_name = str(display_name).strip()
+            if not cleaned_name:
+                return Response(
+                    {"detail": "display_name cannot be empty."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            profile.display_name = cleaned_name[:80]
+        if bio is not None:
+            profile.bio = str(bio).strip()[:500]
+        if avatar_url is not None:
+            profile.avatar_url = str(avatar_url).strip()[:200]
+        if "favorite_team" in request.data:
+            if favorite_team_id in (None, ""):
+                profile.favorite_team = None
+            else:
+                try:
+                    team_id = _parse_optional_int(favorite_team_id, "favorite_team", 1)
+                except DjangoValidationError as exc:
+                    return Response({"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+                team = Constructor.objects.filter(id=team_id).first()
+                if not team:
+                    return Response(
+                        {"detail": "Favorite team not found."},
+                        status=status.HTTP_404_NOT_FOUND,
+                    )
+                profile.favorite_team = team
+        if "favorite_driver" in request.data:
+            if favorite_driver_id in (None, ""):
+                profile.favorite_driver = None
+            else:
+                try:
+                    driver_id = _parse_optional_int(favorite_driver_id, "favorite_driver", 1)
+                except DjangoValidationError as exc:
+                    return Response({"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+                driver = Driver.objects.filter(id=driver_id).first()
+                if not driver:
+                    return Response(
+                        {"detail": "Favorite driver not found."},
+                        status=status.HTTP_404_NOT_FOUND,
+                    )
+                profile.favorite_driver = driver
+        if "helmet_config" in request.data and isinstance(request.data["helmet_config"], dict):
+            profile.helmet_config = request.data["helmet_config"]
+        profile.save()
+
+    profile = PredictorProfile.objects.select_related(
+        "favorite_team", "favorite_driver"
+    ).get(id=profile.id)
+
+    all_profiles = list(
+        PredictorProfile.objects.order_by("-total_points", "-weekly_points", "handle").values_list(
+            "id", flat=True
+        )
+    )
+    global_rank = all_profiles.index(profile.id) + 1 if profile.id in all_profiles else 1
+
+    preds = profile.weekly_predictions.select_related("weekend", "driver").all()
+    scored_preds = [p for p in preds if p.is_correct is not None]
+    hits = sum(1 for p in scored_preds if p.is_correct)
+    hit_rate = round((hits / len(scored_preds)) * 100) if scored_preds else 0
+
+    groups_data = []
+    for grp in profile.leaderboards.all():
+        member_ids = list(
+            grp.members.order_by("-total_points", "-weekly_points", "handle").values_list(
+                "id", flat=True
+            )
+        )
+        rank_in_group = member_ids.index(profile.id) + 1 if profile.id in member_ids else 1
+        groups_data.append(
+            {
+                "id": grp.id,
+                "name": grp.name,
+                "slug": grp.slug,
+                "description": grp.description,
+                "is_global": grp.is_global,
+                "member_count": len(member_ids),
+                "rank": rank_in_group,
+            }
+        )
+
+    return Response(
+        {
+            "profile": PredictorProfileSerializer(profile).data,
+            "stats": {
+                "global_rank": global_rank,
+                "total_points": profile.total_points,
+                "weekly_points": profile.weekly_points,
+                "yearly_points": profile.yearly_points,
+                "streak": profile.streak,
+                "predictions_count": len(preds),
+                "scored_count": len(scored_preds),
+                "hits_count": hits,
+                "hit_rate": hit_rate,
+            },
+            "leaderboards": groups_data,
+            "recent_predictions": WeeklyPredictionSerializer(preds[:6], many=True).data,
         }
     )
 

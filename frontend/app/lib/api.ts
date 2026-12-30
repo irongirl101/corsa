@@ -83,9 +83,13 @@ export interface LeaderboardEntry {
   display_name: string;
   handle: string;
   favorite_driver_code: string | null;
+  favorite_team_name: string | null;
+  favorite_team_short: string | null;
+  favorite_team_color: string | null;
   weekly_points: number;
   yearly_points: number;
   total_points: number;
+  display_points: number;
   streak: number;
   predictions_count: number;
 }
@@ -97,6 +101,61 @@ export interface LeaderboardGroup {
   description: string;
   is_global: boolean;
   member_count: number;
+  rank?: number;
+}
+
+export interface HelmetConfig {
+  baseColor?: string;
+  visorColor?: string;
+  highlightColor?: string;
+  stickers?: string[];
+  stickerPositions?: Record<
+    string,
+    {
+      position: [number, number, number];
+      normal: [number, number, number];
+    }
+  >;
+  driverName?: string;
+  driverNumber?: string;
+  fontStyle?: "display" | "mono" | "sans" | "serif" | "condensed";
+  driverTextColor?: string;
+  driverTextStyle?: "plain" | "outline" | "badge";
+}
+
+export interface ProfileData {
+  profile: {
+    id: number;
+    display_name: string;
+    handle: string;
+    bio: string;
+    avatar_url: string;
+    favorite_team: number | null;
+    favorite_team_name: string | null;
+    favorite_team_short: string | null;
+    favorite_team_color: string | null;
+    favorite_driver: number | null;
+    favorite_driver_code: string | null;
+    favorite_driver_name: string | null;
+    helmet_config?: HelmetConfig;
+    weekly_points: number;
+    yearly_points: number;
+    total_points: number;
+    streak: number;
+  };
+  stats: {
+    global_rank: number;
+    total_points: number;
+    weekly_points: number;
+    yearly_points: number;
+    streak: number;
+    predictions_count: number;
+    scored_count: number;
+    hits_count: number;
+    hit_rate: number;
+  };
+  leaderboards: LeaderboardGroup[];
+  recent_predictions: WeeklyPrediction[];
 }
 
 export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {

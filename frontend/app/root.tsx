@@ -8,6 +8,14 @@ import {
   Scripts,
   ScrollRestoration,
 } from "@remix-run/react";
+import { useEffect, useState } from "react";
+import {
+  applyTeamThemeToRoot,
+  DEFAULT_TEAM_THEME,
+  resolveTeamTheme,
+  THEME_STORAGE_KEY,
+  type TeamTheme,
+} from "~/lib/teamThemes";
 import "./tailwind.css";
 
 export const links: LinksFunction = () => [
@@ -20,6 +28,24 @@ export const links: LinksFunction = () => [
 ];
 
 export function Layout({ children }: { children: React.ReactNode }) {
+  const [activeTheme, setActiveTheme] = useState<TeamTheme>(DEFAULT_TEAM_THEME);
+
+  useEffect(() => {
+    const syncTheme = () => {
+      const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+      const theme = resolveTeamTheme(saved);
+      setActiveTheme(theme);
+      applyTeamThemeToRoot(theme);
+    };
+    syncTheme();
+    window.addEventListener("corsa-theme-change", syncTheme);
+    window.addEventListener("storage", syncTheme);
+    return () => {
+      window.removeEventListener("corsa-theme-change", syncTheme);
+      window.removeEventListener("storage", syncTheme);
+    };
+  }, []);
+
   return (
     <html lang="en">
       <head>
@@ -29,10 +55,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <Links />
       </head>
       <body className="min-h-screen bg-graphite-950 text-canvas-offwhite font-sans antialiased">
-        <header className="sticky top-0 z-50 border-b border-white/10 bg-graphite-950/90 backdrop-blur-md">
+        <header
+          className="sticky top-0 z-50 border-b border-team-border backdrop-blur-md transition-colors duration-300"
+          style={{ backgroundColor: "var(--corsa-header-bg)" }}
+        >
+          <div className="livery-stripe" />
           <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
             <Link to="/" className="flex items-center gap-3 group">
-              <span className="inline-flex h-8 w-8 items-center justify-center bg-lime-acid font-display text-lg font-extrabold text-graphite-950 transition-transform group-hover:-rotate-6">
+              <span className="inline-flex h-8 w-8 items-center justify-center bg-lime-acid font-display text-lg font-extrabold text-on-accent transition-transform group-hover:-rotate-6">
                 C
               </span>
               <span className="font-display text-xl font-extrabold tracking-tight uppercase">
@@ -40,13 +70,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
               </span>
             </Link>
 
-            <nav className="flex items-center gap-2 sm:gap-4">
+            <nav className="flex items-center gap-1 sm:gap-3">
               <NavLink
                 to="/"
                 end
                 className={({ isActive }) =>
                   `px-3 py-1.5 text-xs font-mono uppercase tracking-wider transition-colors ${isActive
-                    ? "bg-lime-acid text-graphite-950 font-bold"
+                    ? "bg-lime-acid text-on-accent font-bold"
                     : "text-canvas-silver hover:text-canvas-offwhite"
                   }`
                 }
@@ -57,7 +87,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 to="/predictions"
                 className={({ isActive }) =>
                   `px-3 py-1.5 text-xs font-mono uppercase tracking-wider transition-colors ${isActive
-                    ? "bg-lime-acid text-graphite-950 font-bold"
+                    ? "bg-lime-acid text-on-accent font-bold"
                     : "text-canvas-silver hover:text-canvas-offwhite"
                   }`
                 }
@@ -68,12 +98,23 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 to="/leaderboard"
                 className={({ isActive }) =>
                   `px-3 py-1.5 text-xs font-mono uppercase tracking-wider transition-colors ${isActive
-                    ? "bg-lime-acid text-graphite-950 font-bold"
+                    ? "bg-lime-acid text-on-accent font-bold"
                     : "text-canvas-silver hover:text-canvas-offwhite"
                   }`
                 }
               >
                 Leaderboard
+              </NavLink>
+              <NavLink
+                to="/profile"
+                className={({ isActive }) =>
+                  `px-3 py-1.5 text-xs font-mono uppercase tracking-wider transition-colors ${isActive
+                    ? "bg-lime-acid text-on-accent font-bold"
+                    : "text-canvas-silver hover:text-canvas-offwhite"
+                  }`
+                }
+              >
+                Profile
               </NavLink>
             </nav>
           </div>
@@ -84,7 +125,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <footer className="border-t border-white/10 bg-graphite-950 py-10 text-xs font-mono text-canvas-silver">
           <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-4 px-6 sm:flex-row sm:items-center">
             <div>
-              <span className="text-lime-acid font-bold">CORSA // 2026</span> — COMMUNITY F1 PREDICTION SPACE
+              <span className="text-lime-acid font-bold">CORSA // 2026</span> — THEME:{" "}
+              <span className="text-canvas-offwhite uppercase">{activeTheme.name}</span>
             </div>
             <div>DJANGO + POSTGRESQL + REMIX + OPENF1</div>
           </div>
@@ -100,4 +142,3 @@ export function Layout({ children }: { children: React.ReactNode }) {
 export default function App() {
   return <Outlet />;
 }
-

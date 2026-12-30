@@ -6,17 +6,25 @@ export default {
     extend: {
       colors: {
         lime: {
-          acid: "#D2FF00",
-          glow: "#C8FF00",
+          acid: "var(--corsa-accent)",
+          glow: "var(--corsa-secondary)",
+        },
+        team: {
+          accent: "var(--corsa-accent)",
+          text: "var(--corsa-accent-text)",
+          soft: "var(--corsa-accent-soft)",
+          surface: "var(--corsa-surface-tint)",
+          border: "var(--corsa-border-tint)",
+          secondary: "var(--corsa-secondary)",
         },
         graphite: {
-          950: "#111112",
-          900: "#1A1A1A",
-          800: "#282C20",
-          700: "#34382B",
+          950: "var(--corsa-bg)",
+          900: "var(--corsa-bg-elevated)",
+          800: "var(--corsa-bg-panel)",
+          700: "var(--corsa-border-subtle)",
         },
         canvas: {
-          offwhite: "#F4F4ED",
+          offwhite: "var(--corsa-canvas-bg)",
           silver: "#B4B8A5",
           slate: "#535450",
         },
@@ -30,4 +38,3 @@ export default {
   },
   plugins: [],
 } satisfies Config;
-
